@@ -1,3 +1,21 @@
 {
-  "extensions": []
+  "extensions": [
+    {
+      "id": "focus-timer",
+      "name": "Focus Timer",
+      "author": "Kristian Vastveit",
+      "summary": "Start a focus session by voice; Friday tells you when the time is up.",
+      "version": "1.0.0",
+      "tools": [
+        "focus_timer_start",
+        "focus_timer_status",
+        "focus_timer_stop"
+      ],
+      "instructions": "When the user wants to focus or start a pomodoro, call focus_timer_start with the minutes (25 if they say none). focus_timer_status says how long is left; focus_timer_stop ends it.",
+      "tick": true,
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/focus-timer-1.0.0/focus-timer-1.0.0.dylib",
+      "sha256": "491b92e67c31147b13cfee5747020b4a0aecdc8c60976222482d1e498210c043",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/focus-timer"
+    }
+  ]
 }
