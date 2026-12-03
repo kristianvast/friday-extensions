@@ -1,0 +1,19 @@
+name: publish
+on:
+  push:
+    branches: [main]
+    paths: ["extensions/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: [self-hosted, friday-extensions]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bun scripts/publish.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: |
+          git add index.json
+          git diff --cached --quiet || { git -c user.name=friday-bot -c user.email=friday-bot@users.noreply.github.com commit -m "Publish to index"; git push; }

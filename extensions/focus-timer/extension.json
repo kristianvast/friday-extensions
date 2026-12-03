@@ -1,0 +1,14 @@
+{
+  "id": "focus-timer",
+  "name": "Focus Timer",
+  "author": "Kristian Vastveit",
+  "summary": "Start a focus session by voice; Friday tells you when the time is up.",
+  "version": "1.0.0",
+  "tools": [
+    "focus_timer_start",
+    "focus_timer_status",
+    "focus_timer_stop"
+  ],
+  "instructions": "When the user wants to focus or start a pomodoro, call focus_timer_start with the minutes (25 if they say none). focus_timer_status says how long is left; focus_timer_stop ends it.",
+  "tick": true
+}
