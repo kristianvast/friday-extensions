@@ -49,6 +49,20 @@
       "tools": [],
       "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-complex-0.1.14/friday-complex-0.1.14.zip",
       "sha256": "84e30ca52a31c38f2dc985d04a1f61768b259c720ca39a1fad90a21952070710"
+    },
+    {
+      "id": "local-models",
+      "name": "Local Models",
+      "author": "Friday",
+      "summary": "Installing downloads about 7.7 GB of text and vision models plus the MLX runtime (requires uv). While enabled and ready, Friday uses this Mac instead of your configured backend.",
+      "version": "1.0.0",
+      "tools": [],
+      "uses": [
+        "provider"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0.dylib",
+      "sha256": "af6d966ca0e113b7c9fb083923cf71b941734ea989fb0a12de5f26c596369426",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/local-models"
     }
   ]
 }
