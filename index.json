@@ -1,6 +1,24 @@
 {
   "extensions": [
     {
+      "id": "animations",
+      "name": "Animations",
+      "author": "Kristian Vastveit",
+      "summary": "Play transparent, narrated math and visual explainers on your desktop. The local engine installs on first use (~200 MB; requires uv and ffmpeg).",
+      "version": "1.0.0",
+      "tools": [
+        "animations_animate"
+      ],
+      "instructions": "For an animated math, graph, algorithm, physics, or 3Blue1Brown-style explanation, call animations_animate instead of draw. Keep draw for quick illustrations, holograms, and pointing at the UI. By voice say a brief intro, then speak the narration as it arrives without calling other tools.",
+      "uses": [
+        "model",
+        "voice"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/animations-1.0.0/animations-1.0.0.dylib",
+      "sha256": "d6d7b576b3cc036003f751b74889ac738d515c516682163e59446fdcec6aa43f",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/animations"
+    },
+    {
       "id": "computer-use",
       "name": "Computer Use",
       "author": "Kristian Vastveit",
