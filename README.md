@@ -11,7 +11,7 @@ Reviewed community extensions for [Friday](https://friday.vastveit.dev). Friday 
 
 ## Apps
 
-The store also lists whole apps signed with Friday's Developer ID, such as Friday Desktop. Friday installs them in one click: it downloads the zip, checks its SHA-256 against the index, checks the signing team, moves the app to /Applications and opens it. Each app has an `apps/<id>/app.json` (id, name, author, summary, app bundle name, source); publish a signed, notarized build with `bun scripts/publish-app.ts <id> <app.zip>`. An app can also ship an extension: `extensions/<id>/` with the same id is published into the app's index entry as `plugin` and `pluginSha256`, and Friday installs it right after the app (`extensions/friday-complex` gives Friday her tools for the jobs she hands to Friday Desktop).
+The store also lists whole apps signed with Friday's Developer ID, such as Friday Agents. Friday installs them in one click: it downloads the zip, checks its SHA-256 against the index, checks the signing team, moves the app to /Applications and opens it. Each app has an `apps/<id>/app.json` (id, name, author, summary, app bundle name, source); publish a signed, notarized build with `bun scripts/publish-app.ts <id> <app.zip>`. An app can also ship an extension: `extensions/<id>/` with the same id is published into the app's index entry as `plugin` and `pluginSha256`, and Friday installs it right after the app (`extensions/friday-agents` gives Friday her tools for the jobs she hands to Friday Agents Chat).
 
 ## Writing one
 
@@ -59,13 +59,13 @@ Friday calls it once at load. The callback takes a JSON request and returns a JS
 | `voice` | `status` | `text`, empty to clear | `{}`; the line by Friday's eyes |
 | `provider` | `model` | `lease`, plus `url` (HTTP loopback), `model`, optional `visionURL` and `visionModel` to set; omit them (just `op` and `lease`) to clear | `{}` or `{"error":"..."}`; routes Friday's model calls locally while set and clears on unload |
 | `provider` | `status` | `lease`, `text` (empty to clear) | `{}`; shows loading/ready/error status by Friday's eyes |
-| `tasks` | `tasks` | | `{"tasks": [{id, title, agent, folder, stage, asked, summary, questions?}]}`, the jobs Friday handed to Friday Complex |
+| `tasks` | `tasks` | | `{"tasks": [{id, title, agent, folder, stage, asked, summary, questions?}]}`, the jobs Friday handed to Friday Agents |
 | `tasks` | `read` | `id`, `limit` | `{"messages": [...]}`, that job's latest turns |
 | `tasks` | `reply` | `id`, `text` | `{"sent": true}`; steers a working job or starts its next turn |
 | `tasks` | `handoff` | `runner` (your id), `goal`, `folder`, `agent` | `{"started": true}`; Friday keeps the job, its head and cards, and asks you for each turn with the `turn` op |
 | `account` | `account` | | `{"gateway", "token"}`: the Friday Cloud gateway and a fresh sign-in token |
 
-An extension that starts hand-offs answers `{"op":"turn","arguments":[...],"folder":"..."}` with `{"turn": {"threadId", "status", "reply", "error", "pendingRequests"}}` or `{"error"}`; `arguments` are Friday Complex's `thread start|send|answer` arguments (`extensions/cloud-handoff` is the example).
+An extension that starts hand-offs answers `{"op":"turn","arguments":[...],"folder":"..."}` with `{"turn": {"threadId", "status", "reply", "error", "pendingRequests"}}` or `{"error"}`; `arguments` are Friday Agents Chat's `thread start|send|answer` arguments (`extensions/cloud-handoff` is the example).
 | `tasks` | `answer` | `id`, `answers` (`[{question_id, selected, text}]`) | `{"answered": true}` |
 | any | `log` | `text` | `{}` |
 
