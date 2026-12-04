@@ -11,7 +11,9 @@ const index: { extensions: Record<string, unknown>[] } = await Bun.file(indexPat
 
 for (const id of process.argv.slice(2).length ? process.argv.slice(2) : ids()) {
   const m = await manifest(id);
-  if (index.extensions.some((e) => e.id === id && e.version === m.version)) { console.log(`${id} ${m.version}: already published`); continue; }
+  const tag = `${id}-${m.version}`;
+  const app = index.extensions.find((e) => e.id === id && e.app);
+  if (index.extensions.some((e) => e.id === id && (app ? String(e.plugin ?? "").includes(`/${tag}/`) : e.version === m.version))) { console.log(`${id} ${m.version}: already published`); continue; }
   const problems = validate(id, m);
   const path = await build(m);
   problems.push(...describe(path, m));
@@ -20,10 +22,12 @@ for (const id of process.argv.slice(2).length ? process.argv.slice(2) : ids()) {
   const zip = `${path}.zip`;
   await $`ditto -c -k ${path} ${zip}`;
   await $`xcrun notarytool submit ${zip} ${notary} --wait`;
-  const tag = `${id}-${m.version}`;
   await $`gh release create ${tag} ${path} --repo ${repo} --title ${`${m.name} ${m.version}`} --notes ${m.summary}`;
   const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(path).arrayBuffer()).digest("hex");
-  const entry = { ...m, url: `https://github.com/${repo}/releases/download/${tag}/${dylibName(m)}`, sha256, source: `https://github.com/${repo}/tree/main/extensions/${id}` };
+  const url = `https://github.com/${repo}/releases/download/${tag}/${dylibName(m)}`;
+  const entry = app
+    ? { ...app, tools: m.tools, instructions: m.instructions, uses: m.uses, plugin: url, pluginSha256: sha256 }
+    : { ...m, url, sha256, source: `https://github.com/${repo}/tree/main/extensions/${id}` };
   index.extensions = [...index.extensions.filter((e) => e.id !== id), entry].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   await Bun.write(indexPath, JSON.stringify(index, null, 2) + "\n");
   console.log(`${id} ${m.version}: published`);

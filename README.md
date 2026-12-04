@@ -11,7 +11,7 @@ Reviewed community extensions for [Friday](https://friday.vastveit.dev). Friday 
 
 ## Apps
 
-The store also lists whole apps signed with Friday's Developer ID, such as Friday Desktop. Friday installs them in one click: it downloads the zip, checks its SHA-256 against the index, checks the signing team, moves the app to /Applications and opens it. Each app has an `apps/<id>/app.json` (id, name, author, summary, app bundle name, source); publish a signed, notarized build with `bun scripts/publish-app.ts <id> <app.zip>`.
+The store also lists whole apps signed with Friday's Developer ID, such as Friday Desktop. Friday installs them in one click: it downloads the zip, checks its SHA-256 against the index, checks the signing team, moves the app to /Applications and opens it. Each app has an `apps/<id>/app.json` (id, name, author, summary, app bundle name, source); publish a signed, notarized build with `bun scripts/publish-app.ts <id> <app.zip>`. An app can also ship an extension: `extensions/<id>/` with the same id is published into the app's index entry as `plugin` and `pluginSha256`, and Friday installs it right after the app (`extensions/friday-complex` gives Friday her tools for the jobs she hands to Friday Desktop).
 
 ## Writing one
 
@@ -55,9 +55,13 @@ Friday calls it once at load. The callback takes a JSON request and returns a JS
 | `model` | `cancel` | | `{}`; ends a `generate` in flight |
 | `voice` | `say` | `text` | `{}`; spoken when the tool was called by voice |
 | `voice` | `status` | `text`, empty to clear | `{}`; the line by Friday's eyes |
+| `tasks` | `tasks` | | `{"tasks": [{id, title, agent, folder, stage, asked, summary, questions?}]}`, the jobs Friday handed to Friday Complex |
+| `tasks` | `read` | `id`, `limit` | `{"messages": [...]}`, that job's latest turns |
+| `tasks` | `reply` | `id`, `text` | `{"sent": true}`; steers a working job or starts its next turn |
+| `tasks` | `answer` | `id`, `answers` (`[{question_id, selected, text}]`) | `{"answered": true}` |
 | any | `log` | `text` | `{}` |
 
-A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday. `extensions/computer-use` is the reference.
+A tool with `"voice": true` is offered only in voice conversations, never in text chat. A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday. `extensions/computer-use` is the reference.
 
 ## Submitting
 

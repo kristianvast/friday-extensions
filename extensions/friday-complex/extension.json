@@ -1,0 +1,10 @@
+{
+  "id": "friday-complex",
+  "name": "Friday Desktop",
+  "author": "Kristian Vastveit",
+  "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
+  "version": "1.0.0",
+  "tools": ["friday_complex_tasks", "friday_complex_reply", "friday_complex_answer"],
+  "instructions": "Jobs you handed off to Friday Complex: when the user asks how one is going, what it turned in or what it asks, call friday_complex_tasks (with an id to read its latest messages) and tell them in plain words. Send their follow-up with friday_complex_reply. Answer its question with friday_complex_answer only with what the user says, never on your own; read the question and its options to them first.",
+  "uses": ["tasks"]
+}
