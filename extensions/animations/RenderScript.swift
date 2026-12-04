@@ -79,10 +79,8 @@ def _compile_typst_svg(src: str, color=WHITE, height=None):
 
 
 def MathTypst(expr: str, font_size: float = 52, color=WHITE, height=None, **kwargs):
-    pt = max(12.0, float(font_size) * 0.58)
-    src = f"#set page(width: auto, height: auto, margin: 4pt, fill: none)\n#set text(fill: white, size: {pt}pt)\n$ {expr} $"
     target_h = height if height is not None else max(0.32, float(font_size) / 88.0)
-    return _compile_typst_svg(src, color=color, height=target_h)
+    return Typst(f"$ {expr} $", font_size=font_size, color=color, height=target_h)
 
 
 def Typst(markup: str, font_size: float = 44, color=WHITE, height=None, **kwargs):

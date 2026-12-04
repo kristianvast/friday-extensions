@@ -41,17 +41,12 @@ final class LocalManimBackend: @unchecked Sendable {
         }
     }
 
-    func checkRuntime() throws -> Bool {
+    func prepare(installing: () -> Void) throws {
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         try Data(renderScript.utf8).write(to: scratch.appendingPathComponent("manim-render.sh"))
-        let (status, output) = try run(["check"], timeout: 15)
-        if status == 0 { return true }
-        if status == 1 { return false }
-        throw ManimRenderError.failed(Self.cleanError(output))
-    }
-
-    func prepare(installing: () -> Void) throws {
-        guard try !checkRuntime() else { return }
+        let (checkStatus, checkOutput) = try run(["check"], timeout: 15)
+        if checkStatus == 0 { return }
+        guard checkStatus == 1 else { throw ManimRenderError.failed(Self.cleanError(checkOutput)) }
         try checkCancellation()
         installing()
         let (status, output) = try run(["setup"], timeout: 300)

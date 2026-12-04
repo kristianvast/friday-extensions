@@ -71,7 +71,6 @@ final class ManimOverlay: NSObject {
 
     func clear() {
         generation += 1
-        active = false
         stopPlayback(orderOut: true)
     }
 
@@ -80,10 +79,6 @@ final class ManimOverlay: NSObject {
         if event.type == .scrollWheel {
             guard event.momentumPhase.isEmpty, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
         }
-        dismiss()
-    }
-
-    private func dismiss() {
         generation += 1
         fadeOutAndClear(generation: generation)
     }
@@ -135,7 +130,7 @@ final class ManimOverlay: NSObject {
         if orderOut {
             active = false
             stopWatching()
-                panel?.orderOut(nil)
+            panel?.orderOut(nil)
         }
     }
 
@@ -194,7 +189,7 @@ private final class ManimStageView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let target = Self.videoRect(in: bounds)
+        let target = bounds.insetBy(dx: bounds.width * 0.09, dy: bounds.height * 0.11)
         scrimLayer.frame = target.insetBy(dx: -target.width * 0.08, dy: -target.height * 0.1)
         playerLayer.frame = target
         updateScrim()
@@ -206,40 +201,29 @@ private final class ManimStageView: NSView {
         guard size.width > 4, size.height > 4 else { return }
         let w = Int(min(640, size.width.rounded()))
         let h = Int(min(360, size.height.rounded()))
+        let space = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
             data: nil,
             width: w,
             height: h,
             bitsPerComponent: 8,
             bytesPerRow: w * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
+            space: space,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return }
-        ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
-        Self.drawRadialScrim(in: ctx, bounds: CGRect(x: 0, y: 0, width: w, height: h))
-        scrimLayer.contents = ctx.makeImage()
-    }
-
-    static func videoRect(in bounds: CGRect) -> CGRect {
-        let insetX = bounds.width * 0.09
-        let insetY = bounds.height * 0.11
-        return bounds.insetBy(dx: insetX, dy: insetY)
-    }
-
-    static func drawRadialScrim(in ctx: CGContext, bounds: CGRect) {
-        let centerAlpha: CGFloat = 0.64
-        let midAlpha: CGFloat = 0.40
-        let colors = [
-            NSColor(calibratedRed: 0.02, green: 0.04, blue: 0.08, alpha: centerAlpha).cgColor,
-            NSColor(calibratedRed: 0.02, green: 0.04, blue: 0.08, alpha: midAlpha).cgColor,
-            NSColor(calibratedRed: 0.02, green: 0.04, blue: 0.08, alpha: 0).cgColor,
-        ] as CFArray
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.clear(rect)
+        let colors = ([0.64, 0.40, 0] as [CGFloat]).map {
+            NSColor(calibratedRed: 0.02, green: 0.04, blue: 0.08, alpha: $0).cgColor
+        } as CFArray
         let locations: [CGFloat] = [0.0, 0.62, 1.0]
-        guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: locations) else { return }
-        ctx.saveGState()
-        ctx.translateBy(x: bounds.midX, y: bounds.midY)
-        ctx.scaleBy(x: bounds.width * 0.5, y: bounds.height * 0.5)
-        ctx.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
-        ctx.restoreGState()
+        if let gradient = CGGradient(colorsSpace: space, colors: colors, locations: locations) {
+            ctx.saveGState()
+            ctx.translateBy(x: rect.midX, y: rect.midY)
+            ctx.scaleBy(x: rect.width * 0.5, y: rect.height * 0.5)
+            ctx.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 1, options: [])
+            ctx.restoreGState()
+        }
+        scrimLayer.contents = ctx.makeImage()
     }
 }
