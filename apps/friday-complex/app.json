@@ -1,0 +1,8 @@
+{
+  "id": "friday-complex",
+  "name": "Friday Desktop",
+  "author": "Kristian Vastveit",
+  "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
+  "app": "Friday Agent Chat.app",
+  "source": "https://github.com/kristianvast/friday-desktop"
+}

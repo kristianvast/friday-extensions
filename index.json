@@ -16,6 +16,18 @@
       "url": "https://github.com/kristianvast/friday-extensions/releases/download/focus-timer-1.0.0/focus-timer-1.0.0.dylib",
       "sha256": "491b92e67c31147b13cfee5747020b4a0aecdc8c60976222482d1e498210c043",
       "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/focus-timer"
+    },
+    {
+      "id": "friday-complex",
+      "name": "Friday Desktop",
+      "author": "Kristian Vastveit",
+      "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
+      "app": "Friday Agent Chat.app",
+      "source": "https://github.com/kristianvast/friday-desktop",
+      "version": "0.1.14",
+      "tools": [],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-complex-0.1.14/friday-complex-0.1.14.zip",
+      "sha256": "84e30ca52a31c38f2dc985d04a1f61768b259c720ca39a1fad90a21952070710"
     }
   ]
 }

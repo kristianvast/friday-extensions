@@ -8,6 +8,10 @@ Reviewed community extensions for [Friday](https://friday.vastveit.dev). Friday 
 - **Instructions**: a line added to Friday's prompt telling her when to use them.
 - **Background tick**: runs every `tick` seconds (at least 60) and may return a note that Friday shows by her eyes.
 
+## Apps
+
+The store also lists whole apps signed with Friday's Developer ID, such as Friday Desktop. Friday installs them in one click: it downloads the zip, checks its SHA-256 against the index, checks the signing team, moves the app to /Applications and opens it. Each app has an `apps/<id>/app.json` (id, name, author, summary, app bundle name, source); publish a signed, notarized build with `bun scripts/publish-app.ts <id> <app.zip>`.
+
 ## Writing one
 
 An extension is a Swift dynamic library that exports one C function:
