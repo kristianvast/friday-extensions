@@ -18,7 +18,6 @@ run() {
     wait "$child"
 }
 PYTHON="$RUNTIME/.venv/bin/python"
-mkdir -p "$RUNTIME"
 if [ ! -x "$PYTHON" ]; then
     command -v uv >/dev/null || { echo 'uv is required: brew install uv' >&2; exit 1; }
     run uv venv --python 3.12 "$RUNTIME/.venv"

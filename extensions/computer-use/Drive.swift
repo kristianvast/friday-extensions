@@ -35,9 +35,10 @@ final class Drive: @unchecked Sendable {
 
     private func userMoved() {
         lock.withLock {
-            guard driving, Date() > quietUntil else { return }
-            if Date().timeIntervalSince(movedAt) > Self.rest { pauses += 1 }
-            movedAt = Date()
+            let now = Date()
+            guard driving, now > quietUntil else { return }
+            if now.timeIntervalSince(movedAt) > Self.rest { pauses += 1 }
+            movedAt = now
         }
     }
 
@@ -113,7 +114,7 @@ final class Drive: @unchecked Sendable {
                 ended = (reply["error"] as? String) ?? "no answer came back"
                 break
             }
-            let line = parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            let line = parts.compactMap { ($0["thought"] as? Bool) == true ? nil : $0["text"] as? String }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             let calls = parts.compactMap { $0["functionCall"] as? JSON }
             guard !calls.isEmpty else {
                 summary = line
@@ -164,7 +165,7 @@ final class Drive: @unchecked Sendable {
                 results.append(["functionResponse": response])
             }
             contents.append(["role": "user", "parts": results])
-            Self.forgetOldPictures(&contents, keep: calls.last.flatMap { $0["name"] as? String } == "zoom" ? 2 : 1)
+            Self.forgetOldPictures(&contents, keep: (calls.last?["name"] as? String) == "zoom" ? 2 : 1)
         }
         if ended.isEmpty && summary.isEmpty { ended = "the step limit was reached" }
         let paused = lock.withLock { pauses }
@@ -223,8 +224,11 @@ final class Drive: @unchecked Sendable {
         var result = arguments
         for (key, value) in arguments {
             guard let number = (value as? NSNumber)?.doubleValue else { continue }
-            if ["x", "start_x", "end_x", "x1", "x2"].contains(key) { result[key] = number / size.width * 1000 }
-            if ["y", "start_y", "end_y", "y1", "y2"].contains(key) { result[key] = number / size.height * 1000 }
+            switch key {
+            case "x", "start_x", "end_x", "x1", "x2": result[key] = number / size.width * 1000
+            case "y", "start_y", "end_y", "y1", "y2": result[key] = number / size.height * 1000
+            default: break
+            }
         }
         return result
     }
