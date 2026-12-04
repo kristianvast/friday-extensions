@@ -39,16 +39,26 @@
       "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/computer-use"
     },
     {
-      "id": "friday-complex",
-      "name": "Friday Desktop",
+      "id": "friday-agents",
+      "name": "Friday Agents",
       "author": "Kristian Vastveit",
       "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
-      "app": "Friday Agent Chat.app",
+      "app": "Friday Agents Chat.app",
       "source": "https://github.com/kristianvast/friday-chat",
       "version": "0.1.14",
-      "tools": [],
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-complex-0.1.14/friday-complex-0.1.14.zip",
-      "sha256": "84e30ca52a31c38f2dc985d04a1f61768b259c720ca39a1fad90a21952070710"
+      "tools": [
+        "friday_agents_tasks",
+        "friday_agents_reply",
+        "friday_agents_answer"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.14/friday-agents-0.1.14.zip",
+      "sha256": "2bfe7409151d0951cc728f953e317d6d8b6124cb632bdb26940226f04d211522",
+      "instructions": "Jobs you handed off to Friday Agents: when the user asks how one is going, what it turned in or what it asks, call friday_agents_tasks (with an id to read its latest messages) and tell them in plain words. Send their follow-up with friday_agents_reply. Answer its question with friday_agents_answer only with what the user says, never on your own; read the question and its options to them first.",
+      "uses": [
+        "tasks"
+      ],
+      "plugin": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0.dylib",
+      "pluginSha256": "abcd7b135539fbe89c5843e3e24479ca29721aca8427082ba697ca8962a2c974"
     },
     {
       "id": "local-models",
