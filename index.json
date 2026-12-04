@@ -1,6 +1,26 @@
 {
   "extensions": [
     {
+      "id": "computer-use",
+      "name": "Computer Use",
+      "author": "Kristian Vastveit",
+      "summary": "Friday works the mouse and keyboard for you: one click or a job with several steps. Esc or talking stops her.",
+      "version": "1.0.0",
+      "tools": [
+        "computer_use_drive"
+      ],
+      "instructions": "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro, then speak each progress line word for word as it arrives without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first.",
+      "uses": [
+        "screen",
+        "input",
+        "model",
+        "voice"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.0/computer-use-1.0.0.dylib",
+      "sha256": "82695dd9c14a7e878461bdd7c531594db4b48a4aa3fa762c651e9659ede50382",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/computer-use"
+    },
+    {
       "id": "friday-complex",
       "name": "Friday Desktop",
       "author": "Kristian Vastveit",
