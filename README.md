@@ -29,7 +29,7 @@ The request and the reply are JSON strings; return the reply with `strdup` (Frid
 | `call` | `{"op":"call","tool":"...","arguments":{...}}` | any JSON object; `error` for failures, `note` for a line Friday says |
 | `tick` | `{"op":"tick"}` | `{"note":"..."}` or `{}` |
 
-`parameters` is standard JSON Schema. Tool names must start with your id, dashes as underscores (`focus-timer` -> `focus_timer_start`). Calls can arrive on any thread, so guard shared state with a lock. See `extensions/focus-timer`.
+`parameters` is standard JSON Schema. Tool names must start with your id, dashes as underscores (`focus-timer` -> `focus_timer_start`). Calls can arrive on any thread, so guard shared state with a lock.
 
 ## Submitting
 
