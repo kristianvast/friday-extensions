@@ -24,7 +24,7 @@ if [ ! -x "$PYTHON" ]; then
     run uv venv --python 3.12 "$RUNTIME/.venv"
 fi
 if ! "$PYTHON" -c 'import mlx_lm, mlx_vlm' 3>&-; then run uv pip install --python "$PYTHON" mlx-lm mlx-vlm; fi
-run "$PYTHON" -c 'import sys; from huggingface_hub import snapshot_download; [snapshot_download(m) for m in sys.argv[1:]]' "$MODEL" "$VISION_MODEL"
+HF_HUB_DISABLE_XET=1 run "$PYTHON" -c 'import sys; from huggingface_hub import snapshot_download; [snapshot_download(m) for m in sys.argv[1:]]' "$MODEL" "$VISION_MODEL"
 "$PYTHON" -m mlx_lm.server --model "$MODEL" --host 127.0.0.1 --port "$PORT" --prompt-cache-size 32 --prefill-step-size 2048 3>&- &
 text=$!
 "$PYTHON" -m mlx_vlm.server --model "$VISION_MODEL" --host 127.0.0.1 --port "$VISION_PORT" --prefill-step-size 2048 3>&- &
