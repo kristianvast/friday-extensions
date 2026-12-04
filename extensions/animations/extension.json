@@ -1,0 +1,15 @@
+{
+  "id": "animations",
+  "name": "Animations",
+  "author": "Kristian Vastveit",
+  "summary": "Play transparent, narrated math and visual explainers on your desktop. The local engine installs on first use (~200 MB; requires uv and ffmpeg).",
+  "version": "1.0.0",
+  "tools": [
+    "animations_animate"
+  ],
+  "instructions": "For an animated math, graph, algorithm, physics, or 3Blue1Brown-style explanation, call animations_animate instead of draw. Keep draw for quick illustrations, holograms, and pointing at the UI. By voice say a brief intro, then speak the narration as it arrives without calling other tools.",
+  "uses": [
+    "model",
+    "voice"
+  ]
+}
