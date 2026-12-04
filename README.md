@@ -30,7 +30,9 @@ The request and the reply are JSON strings; return the reply with `strdup` (Frid
 | `call` | `{"op":"call","tool":"...","arguments":{...}}` | any JSON object; `error` for failures, `note` for a line Friday says |
 | `tick` | `{"op":"tick"}` | `{"note":"..."}` or `{}` |
 
+| `load` | `{"op":"load","lease":"..."}`, for `uses` containing `provider` | `{"note":"..."}`, `{"error":"..."}`, or `{}`; called once when the plugin is enabled/loaded with a revocable lease token |
 | `stop` | `{"op":"stop","reason":"..."}`, only with `uses` | `{}`; stop what you are doing, the user started talking |
+| `unload` | `{"op":"unload"}` | `{}`; called when the plugin is disabled, uninstalled, updated, or Friday quits; stop child processes and clear resources |
 
 `parameters` is standard JSON Schema. Tool names must start with your id, dashes as underscores (`my-notes` -> `my_notes_search`). Calls can arrive on any thread, so guard shared state with a lock.
 
@@ -55,6 +57,8 @@ Friday calls it once at load. The callback takes a JSON request and returns a JS
 | `model` | `cancel` | | `{}`; ends a `generate` in flight |
 | `voice` | `say` | `text` | `{}`; spoken when the tool was called by voice |
 | `voice` | `status` | `text`, empty to clear | `{}`; the line by Friday's eyes |
+| `provider` | `model` | `lease`, plus `url` (HTTP loopback), `model`, optional `visionURL` and `visionModel` to set; omit them (just `op` and `lease`) to clear | `{}` or `{"error":"..."}`; routes Friday's model calls locally while set and clears on unload |
+| `provider` | `status` | `lease`, `text` (empty to clear) | `{}`; shows loading/ready/error status by Friday's eyes |
 | `tasks` | `tasks` | | `{"tasks": [{id, title, agent, folder, stage, asked, summary, questions?}]}`, the jobs Friday handed to Friday Complex |
 | `tasks` | `read` | `id`, `limit` | `{"messages": [...]}`, that job's latest turns |
 | `tasks` | `reply` | `id`, `text` | `{"sent": true}`; steers a working job or starts its next turn |
