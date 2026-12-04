@@ -44,7 +44,7 @@
       "author": "Kristian Vastveit",
       "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
       "app": "Friday Agent Chat.app",
-      "source": "https://github.com/kristianvast/friday-desktop",
+      "source": "https://github.com/kristianvast/friday-chat",
       "version": "0.1.14",
       "tools": [],
       "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-complex-0.1.14/friday-complex-0.1.14.zip",
