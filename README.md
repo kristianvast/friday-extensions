@@ -58,6 +58,10 @@ Friday calls it once at load. The callback takes a JSON request and returns a JS
 | `tasks` | `tasks` | | `{"tasks": [{id, title, agent, folder, stage, asked, summary, questions?}]}`, the jobs Friday handed to Friday Complex |
 | `tasks` | `read` | `id`, `limit` | `{"messages": [...]}`, that job's latest turns |
 | `tasks` | `reply` | `id`, `text` | `{"sent": true}`; steers a working job or starts its next turn |
+| `tasks` | `handoff` | `runner` (your id), `goal`, `folder`, `agent` | `{"started": true}`; Friday keeps the job, its head and cards, and asks you for each turn with the `turn` op |
+| `account` | `account` | | `{"gateway", "token"}`: the Friday Cloud gateway and a fresh sign-in token |
+
+An extension that starts hand-offs answers `{"op":"turn","arguments":[...],"folder":"..."}` with `{"turn": {"threadId", "status", "reply", "error", "pendingRequests"}}` or `{"error"}`; `arguments` are Friday Complex's `thread start|send|answer` arguments (`extensions/cloud-handoff` is the example).
 | `tasks` | `answer` | `id`, `answers` (`[{question_id, selected, text}]`) | `{"answered": true}` |
 | any | `log` | `text` | `{}` |
 

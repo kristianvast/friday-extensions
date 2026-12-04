@@ -1,0 +1,10 @@
+{
+  "id": "cloud-handoff",
+  "name": "Cloud Hand-off",
+  "author": "Kristian Vastveit",
+  "summary": "Friday hands a coding job to a cloud sandbox instead of this Mac, so it keeps going when the Mac is off.",
+  "version": "1.0.0",
+  "tools": ["cloud_handoff_start"],
+  "instructions": "Use cloud_handoff_start only when the user explicitly asks to run a coding job in the cloud; otherwise hand it off on this Mac. A second Friday on the screen edge brings its questions and results.",
+  "uses": ["tasks", "account"]
+}
