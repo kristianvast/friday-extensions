@@ -2,7 +2,7 @@ import { $ } from "bun";
 import { dlopen, CString } from "bun:ffi";
 import { readdirSync } from "node:fs";
 
-export type Manifest = { id: string; name: string; author: string; summary: string; version: string; tools: string[]; instructions?: string; tick?: boolean };
+export type Manifest = { id: string; name: string; author: string; summary: string; version: string; tools: string[]; instructions?: string; tick?: boolean; uses?: string[] };
 export const root = new URL("..", import.meta.url).pathname;
 
 export const ids = () => readdirSync(`${root}extensions`, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -39,5 +39,6 @@ export function describe(path: string, m: Manifest): string[] {
   if (names.sort().join() !== [...m.tools].sort().join()) problems.push(`plugin declares tools [${names}] but extension.json lists [${m.tools}]`);
   if ((described.instructions ?? "") !== (m.instructions ?? "")) problems.push("plugin instructions differ from extension.json");
   if (Boolean(described.tick) !== Boolean(m.tick)) problems.push("plugin tick differs from extension.json");
+  if ([...(described.uses ?? [])].sort().join() !== [...(m.uses ?? [])].sort().join()) problems.push("plugin uses differ from extension.json");
   return problems;
 }

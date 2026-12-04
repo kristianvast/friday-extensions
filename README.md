@@ -7,6 +7,7 @@ Reviewed community extensions for [Friday](https://friday.vastveit.dev). Friday 
 - **Tools**: functions Friday can call by voice or in chat.
 - **Instructions**: a line added to Friday's prompt telling her when to use them.
 - **Background tick**: runs every `tick` seconds (at least 60) and may return a note that Friday shows by her eyes.
+- **Use parts of Friday**: see the screen, act on it, call the model and speak progress lines. The listing names them in `uses`, and the install card shows them.
 
 ## Apps
 
@@ -29,11 +30,38 @@ The request and the reply are JSON strings; return the reply with `strdup` (Frid
 | `call` | `{"op":"call","tool":"...","arguments":{...}}` | any JSON object; `error` for failures, `note` for a line Friday says |
 | `tick` | `{"op":"tick"}` | `{"note":"..."}` or `{}` |
 
+| `stop` | `{"op":"stop","reason":"..."}`, only with `uses` | `{}`; stop what you are doing, the user started talking |
+
 `parameters` is standard JSON Schema. Tool names must start with your id, dashes as underscores (`my-notes` -> `my_notes_search`). Calls can arrive on any thread, so guard shared state with a lock.
+
+## Calling Friday
+
+An extension whose `describe` reply and `extension.json` both list `uses` also exports
+
+```swift
+@_cdecl("friday_plugin_host")
+public func fridayPluginHost(_ callback: @escaping @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>?)
+```
+
+Friday calls it once at load. The callback takes a JSON request and returns a JSON reply that you `free`. Call it from a background thread, never the main thread (`cancel` is the exception).
+
+| `uses` | `op` | Request | Reply |
+|---|---|---|---|
+| `screen` | `capture` | `maxWidth`, `quality` | `{"jpeg": base64}` |
+| `screen` | `settle` | | `{}` once the screen stops changing |
+| `input` | `act` | `name` (`click`, `double_click`, `right_click`, `move`, `drag_and_drop`, `type`, `hotkey`, `scroll`, `wait`), `arguments` with coordinates 0 to 1000 | the action's result |
+| `model` | `provider` | | `{"available", "local", "openAI"}` |
+| `model` | `generate` | `body` (a generateContent body) | `{"turn": content}` on Friday's screen-driving model |
+| `model` | `cancel` | | `{}`; ends a `generate` in flight |
+| `voice` | `say` | `text` | `{}`; spoken when the tool was called by voice |
+| `voice` | `status` | `text`, empty to clear | `{}`; the line by Friday's eyes |
+| any | `log` | `text` | `{}` |
+
+A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday. `extensions/computer-use` is the reference.
 
 ## Submitting
 
-1. Add `extensions/<id>/` with your `.swift` files and an `extension.json` (id, name, author, summary, version, tools, instructions, tick) that matches what `describe` returns.
+1. Add `extensions/<id>/` with your `.swift` files and an `extension.json` (id, name, author, summary, version, tools, instructions, tick, uses) that matches what `describe` returns.
 2. Run `bun scripts/check.ts`; it builds every extension and compares `describe` with `extension.json`.
 3. Open a pull request. After review and merge, the publish job builds it, signs it with Friday's Developer ID, notarizes it, attaches it to a release and adds it to `index.json` with its SHA-256. Friday refuses a download whose hash or declared tools, instructions or tick differ from the index.
 
