@@ -73,8 +73,15 @@ A tool with `"voice": true` is offered only in voice conversations, never in tex
 
 ## Submitting
 
-1. Add `extensions/<id>/` with your `.swift` files and an `extension.json` (id, name, author, summary, version, tools, instructions, tick, uses) that matches what `describe` returns.
+1. Add `extensions/<id>/` with your `.swift` files, an `extension.json` (id, name, author, summary, version, tools, instructions, tick, uses) that matches what `describe` returns, and a `LICENSE` with the MIT License text and your name.
 2. Run `bun scripts/check.ts`; it builds every extension and compares `describe` with `extension.json`.
 3. Open a pull request. After review and merge, the publish job builds it, signs it with Friday's Developer ID, notarizes it, attaches it to a release and adds it to `index.json` with its SHA-256. Friday refuses a download whose hash or declared tools, instructions or tick differ from the index.
 
 To ship an update, bump `version`.
+
+## License
+
+- **First-party extensions** (author Kristian Vastveit: `animations`, `cloud-handoff`, `computer-use`, `friday-agents`, `local-models`), the app listings and the scripts are licensed under the [GNU AGPL v3.0](LICENSE), like [Friday](https://github.com/kristianvast/friday) itself.
+- **Community extensions** are MIT: each one carries its own `extensions/<id>/LICENSE` with the MIT License and its author's name, which overrides the repository license for that folder.
+
+Friday Agents Chat lives in [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) under MIT.
