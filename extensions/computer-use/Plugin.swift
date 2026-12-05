@@ -17,7 +17,7 @@ func host(_ request: JSON) -> JSON {
     return (try? JSONSerialization.jsonObject(with: Data(String(cString: reply).utf8))) as? JSON ?? [:]
 }
 
-private let instructions = "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro, then speak each progress line word for word as it arrives without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first."
+private let instructions = "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro and stop; its progress shows on screen and you speak the result when it arrives, without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first."
 
 @_cdecl("friday_plugin")
 public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {

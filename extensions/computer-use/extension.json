@@ -3,8 +3,8 @@
   "name": "Computer Use",
   "author": "Kristian Vastveit",
   "summary": "Friday works the mouse and keyboard for you: one click or a job with several steps. Esc or talking stops her.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "tools": ["computer_use_drive"],
-  "instructions": "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro, then speak each progress line word for word as it arrives without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first.",
+  "instructions": "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro and stop; its progress shows on screen and you speak the result when it arrives, without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first.",
   "uses": ["screen", "input", "model", "voice"]
 }

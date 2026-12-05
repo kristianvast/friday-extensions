@@ -5,7 +5,7 @@ public typealias Host = @convention(c) (UnsafePointer<CChar>) -> UnsafeMutablePo
 
 private let hostLock = NSLock()
 nonisolated(unsafe) private var hostCallback: Host?
-private let instructions = "For an animated math, graph, algorithm, physics, or 3Blue1Brown-style explanation, call animations_animate instead of draw. Keep draw for quick illustrations, holograms, and pointing at the UI. By voice say a brief intro, then speak the narration as it arrives without calling other tools."
+private let instructions = "For an animated math, graph, algorithm, physics, or 3Blue1Brown-style explanation, call animations_animate instead of draw. Keep draw for quick illustrations, holograms, and pointing at the UI. By voice say a brief intro and stop; the narration to speak arrives when the animation plays."
 
 @_cdecl("friday_plugin_host")
 public func fridayPluginHost(_ callback: @escaping Host) {
@@ -30,7 +30,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
     case "describe":
         reply = [
             "instructions": instructions,
-            "uses": ["model", "voice"],
+            "uses": ["model"],
             "tools": [[
                 "name": "animations_animate",
                 "description": "Render and play a transparent Manim animation over the desktop, with math, graphs, algorithms, physics, or animated visual proofs. First use sets up the local engine (~200 MB).",
@@ -104,12 +104,7 @@ private final class Animations: @unchecked Sendable {
 
             var result: JSON = ["ok": true, "title": spec.title, "video": video.path]
             if spoken {
-                for line in spec.narration {
-                    try backend.checkCancellation()
-                    _ = host(["op": "say", "text": line])
-                }
-                try backend.checkCancellation()
-                result["summary"] = "The animation is on screen."
+                result["summary"] = spec.narration.joined(separator: " ")
             } else {
                 result["message"] = "The animation is playing on screen."
                 result["lines"] = spec.narration
