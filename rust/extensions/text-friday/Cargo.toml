@@ -1,0 +1,22 @@
+[package]
+name = "friday-ext-text-friday"
+description = "Text Friday iMessage connect extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "text_friday"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+friday-ext-common = { workspace = true, features = ["http"] }
+friday-plugin-abi.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

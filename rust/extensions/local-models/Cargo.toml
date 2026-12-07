@@ -1,0 +1,28 @@
+[package]
+name = "friday-ext-local-models"
+description = "Friday Local Models provider extension (llama.cpp / Ollama)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "local_models"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dirs.workspace = true
+flate2.workspace = true
+friday-ext-common = { workspace = true, features = ["http"] }
+friday-plugin-abi.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

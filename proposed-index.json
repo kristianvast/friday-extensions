@@ -1,0 +1,133 @@
+{
+  "extensions": [
+    {
+      "id": "animations",
+      "name": "Animations",
+      "author": "Kristian Vastveit",
+      "summary": "Play transparent, narrated math and visual explainers on your desktop. The local engine installs on first use (~200 MB; requires uv and ffmpeg).",
+      "version": "1.0.1",
+      "tools": [
+        "animations_animate"
+      ],
+      "instructions": "For an animated math, graph, algorithm, physics, or 3Blue1Brown-style explanation, call animations_animate instead of draw. Keep draw for quick illustrations, holograms, and pointing at the UI. By voice say a brief intro and stop; the narration to speak arrives when the animation plays.",
+      "uses": [
+        "model"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/animations-1.0.1/animations-1.0.1.dylib",
+      "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256",
+      "downloads": {
+        "macos-arm64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/animations-1.0.1/animations-1.0.1.dylib",
+          "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/animations-1.0.1/animations-1.0.1-linux-x86_64.so",
+          "sha256": "e450e35e2a8e2d761120acdfc7a2fee606a422427bdf0c725dd197d81e7d4246"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/animations-1.0.1/animations-1.0.1-windows-x86_64.dll",
+          "sha256": "788044ad4696fd2cef9626629a2f46d7a035a7a978bd65dc93adadd33cbb74f6"
+        }
+      },
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/animations"
+    },
+    {
+      "id": "computer-use",
+      "name": "Computer Use",
+      "author": "Kristian Vastveit",
+      "summary": "Friday works the mouse and keyboard for you: one click or a job with several steps. Esc or talking stops her.",
+      "version": "1.0.1",
+      "tools": [
+        "computer_use_drive"
+      ],
+      "instructions": "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro and stop; its progress shows on screen and you speak the result when it arrives, without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first.",
+      "uses": [
+        "screen",
+        "input",
+        "model",
+        "voice"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1.dylib",
+      "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256",
+      "downloads": {
+        "macos-arm64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1.dylib",
+          "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1-linux-x86_64.so",
+          "sha256": "69324b4c3fc1bddad4eb431b6f1b53c1d8e68338f48e5993e8df25a782dcf9ba"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1-windows-x86_64.dll",
+          "sha256": "71c139e5ad4c26568f73158eca976494c7d059a223b2ad9a4e8dae73050f62a3"
+        }
+      },
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/computer-use"
+    },
+    {
+      "id": "friday-agents",
+      "name": "Friday Agents",
+      "author": "Kristian Vastveit",
+      "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
+      "app": "Friday Agents Chat.app",
+      "source": "https://github.com/kristianvast/friday-chat",
+      "version": "0.1.15",
+      "tools": [
+        "friday_agents_tasks",
+        "friday_agents_reply",
+        "friday_agents_answer"
+      ],
+      "instructions": "Jobs you handed off to Friday Agents: when the user asks how one is going, what it turned in or what it asks, call friday_agents_tasks (with an id to read its latest messages) and tell them in plain words. Send their follow-up with friday_agents_reply. Answer its question with friday_agents_answer only with what the user says, never on your own; read the question and its options to them first.",
+      "uses": [
+        "tasks"
+      ],
+      "plugin": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0.dylib",
+      "pluginSha256": "abcd7b135539fbe89c5843e3e24479ca29721aca8427082ba697ca8962a2c974",
+      "pluginDownloads": {
+        "macos-arm64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0.dylib",
+          "sha256": "abcd7b135539fbe89c5843e3e24479ca29721aca8427082ba697ca8962a2c974"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0-linux-x86_64.so",
+          "sha256": "5c9136d4cfce7733044e5057f4f3ee5d9b6845a6aed64793eaf52e2a713ae45c"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0-windows-x86_64.dll",
+          "sha256": "9f9bbbd248329a27a40dbe8f529f982b840ee3dcd2d79975a6bc22bc6b9d72de"
+        }
+      },
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.15/friday-agents-0.1.15.zip",
+      "sha256": "cefaa4d5d933f28de5396cc58c3b92adc539fefcb6e423871448b88b742d6c10"
+    },
+    {
+      "id": "local-models",
+      "name": "Local Models",
+      "author": "Friday",
+      "summary": "Installing downloads local text and vision models plus the runtime (MLX on macOS; llama.cpp on Windows and Linux). While enabled and ready, Friday uses this computer instead of your configured backend.",
+      "version": "1.0.0",
+      "tools": [],
+      "uses": [
+        "provider"
+      ],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0.dylib",
+      "sha256": "af6d966ca0e113b7c9fb083923cf71b941734ea989fb0a12de5f26c596369426",
+      "downloads": {
+        "macos-arm64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0.dylib",
+          "sha256": "af6d966ca0e113b7c9fb083923cf71b941734ea989fb0a12de5f26c596369426"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0-linux-x86_64.so",
+          "sha256": "a696f953cfac32a294d2d14fa456067b879245c113fce1fe9716911025226418"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0-windows-x86_64.dll",
+          "sha256": "9ccabee9289949f445a76843f287c286c9a379739582a501a789b535c58acbff"
+        }
+      },
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/local-models"
+    }
+  ]
+}

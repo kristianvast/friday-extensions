@@ -1,0 +1,22 @@
+[package]
+name = "friday-ext-common"
+description = "Shared HTTP, JSON, and manifest contract helpers for Friday extensions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+http = ["dep:reqwest", "dep:rustls"]
+
+[dependencies]
+friday-plugin-abi.workspace = true
+reqwest = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

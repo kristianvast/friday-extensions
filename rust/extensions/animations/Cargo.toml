@@ -1,0 +1,22 @@
+[package]
+name = "friday-ext-animations"
+description = "Friday Animations ManimGL desktop explainer extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "animations"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dirs.workspace = true
+friday-ext-common.workspace = true
+friday-plugin-abi.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true
