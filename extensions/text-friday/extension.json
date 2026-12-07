@@ -1,0 +1,10 @@
+{
+  "id": "text-friday",
+  "name": "Text Friday",
+  "author": "Kristian Vastveit",
+  "summary": "Text Friday from your phone over iMessage. She answers from Friday Cloud with your memory, even when this Mac is off. Read SECURITY.md first: the relay Mac reads your texts.",
+  "version": "1.0.0",
+  "tools": ["text_friday_connect"],
+  "instructions": "When the user wants to text Friday from their phone or connect iMessage, call text_friday_connect and tell them exactly which code to text to which address, and that it works for 10 minutes. Texting STOP to Friday disconnects.",
+  "uses": ["account"]
+}
