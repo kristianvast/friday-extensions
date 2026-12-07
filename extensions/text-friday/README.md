@@ -8,7 +8,7 @@ Users text Friday over iMessage from their phone. A spare Mac, signed into Messa
 2. Ask Friday "text Friday" (or "connect iMessage"). She gives you a 6-character code and an address.
 3. Text the code to that address from your phone within 10 minutes. Friday replies that you're connected.
 
-Turn on **Cloud context** first if you want Friday to know you in texts: the extension then hands the relay a memory token (365 days, revocable on the Account page). Texting `STOP` disconnects that phone.
+Turn on **Cloud context** first if you want Friday to know you in texts: the extension then hands the relay a memory token (365 days, revocable on the Account page). Images, PDFs and voice notes you text Friday are uploaded encrypted to Cloud Context so your Mac and phone can open them alongside the saved note. Texting `STOP` disconnects that phone.
 
 ## Running the relay (operator)
 

@@ -4,9 +4,9 @@ Text Friday does **not** have Friday Cloud's sealed-box guarantee. Friday Cloud 
 
 ## What the relay operator can see
 
-- **Every text you send Friday, and every reply**, in plain text, in Messages and in `~/Library/Messages/chat.db` on the relay Mac.
+- **Every text and attachment you send Friday, and every reply**, in plain text/bytes, in Messages, `~/Library/Messages/chat.db` and `~/Library/Messages/Attachments` on the relay Mac.
 - **Your phone number or Apple ID email**, and the Friday Cloud account it is linked to (uid and email), in `~/.friday-relay/links.json`.
-- **Your memory, if Cloud context is on.** At link time, the extension mints a context token (365 days) that can use `friday_core_memory`, `friday_recall`, `friday_remember`, `friday_today`, `friday_snapshots` and `friday_chronicle`. The relay stores that token, so whoever holds the relay Mac can read and add to your cloud memory until it expires or you revoke it.
+- **Your memory and uploaded attachments, if Cloud context is on.** At link time, the extension mints a context token (365 days) that can use `friday_core_memory`, `friday_recall`, `friday_remember`, `friday_today`, `friday_snapshots`, `friday_chronicle`, and upload/fetch files in Cloud Context. Incoming images, PDFs and voice notes (up to 20 MB) are uploaded to Cloud Context and sealed there with your vault key. The relay stores that token, so whoever holds the relay Mac can read and add to your cloud memory and files until it expires or you revoke it.
 
 ## What it cannot do
 

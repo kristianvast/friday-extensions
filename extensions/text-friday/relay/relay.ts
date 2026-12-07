@@ -1,13 +1,19 @@
 import { Database } from "bun:sqlite";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
 
 type JSON = Record<string, unknown>;
 type Link = { uid: string; email: string; context: string };
-type Part = { text?: string; functionCall?: { name: string; args?: JSON }; functionResponse?: unknown };
+export type Attachment = { readonly path?: string; readonly mimeType?: string | null; readonly data?: Uint8Array; readonly name?: string | null };
+type Part = {
+  text?: string;
+  inlineData?: { mimeType: string; data: string };
+  functionCall?: { name: string; args?: JSON };
+  functionResponse?: unknown;
+};
 type Content = { role: "user" | "model"; parts: Part[] };
-type Incoming = { id: number; handle: string; text: string };
+type Incoming = { id: number; handle: string; text: string; attachments?: readonly Attachment[] };
 type Config = { gateway: string; context: string; secret: string; model: string };
 
 export type Deps = {
@@ -24,6 +30,37 @@ const freshFor = 30 * 60_000;
 const introEvery = 24 * 60 * 60_000;
 const maxSteps = 6;
 const keepTurns = 20;
+const maxFileBytes = 20 * 1024 * 1024;
+const maxInlineBytes = 2_500_000;
+const attachmentsRoot = resolve(join(homedir(), "Library/Messages/Attachments")) + sep;
+const mimeByExt: Record<string, string> = {
+  ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+  ".gif": "image/gif", ".heic": "image/heic", ".pdf": "application/pdf",
+  ".caf": "audio/x-caf", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aac": "audio/aac",
+};
+
+const supportedMime = (mime: string) => mime.startsWith("image/") || mime.startsWith("audio/") || mime === "application/pdf";
+
+export function resolveMime(mime?: string | null, filename?: string | null): string | null {
+  const clean = (mime ?? "").split(";")[0]!.trim().toLowerCase();
+  if (clean && clean !== "application/octet-stream") return supportedMime(clean) ? clean : null;
+  const guessed = filename ? mimeByExt[extname(filename).toLowerCase()] ?? "" : "";
+  return supportedMime(guessed) ? guessed : null;
+}
+
+function readAttachment(rawPath?: string): Uint8Array | null {
+  if (!rawPath) return null;
+  const expanded = rawPath.startsWith("~/") ? join(homedir(), rawPath.slice(2)) : rawPath;
+  const full = resolve(expanded);
+  if (!full.startsWith(attachmentsRoot)) return null;
+  try {
+    const size = statSync(full).size;
+    if (size <= 0 || size > maxFileBytes) return null;
+    return new Uint8Array(readFileSync(full));
+  } catch {
+    return null;
+  }
+}
 
 export function decodeBody(blob: Uint8Array | null): string {
   if (!blob) return "";
@@ -46,6 +83,7 @@ export function decodeBody(blob: Uint8Array | null): string {
 const prompt = (now: number) => `You are Friday, the user's personal AI companion, and you are texting with them over iMessage.
 Write like a good text: short, warm, plain text, no markdown, no headings, no bullet symbols.
 Use friday_core_memory and friday_recall whenever their life, people, plans or past activity could matter, and save durable new facts about them with friday_remember.
+When the user sends a link, image, PDF or voice note, save it with friday_remember (kind "saved", short title and summary in text, source set to the URL for links or "iMessage" for attachments, a short collection like Recipes, Ideas, Reads, Photos or Voice Notes, and file set to the uploaded file:<sha256> id when present), unless it is just a quick question about a screenshot.
 You cannot act on their Mac from here; if they ask for that, say they can ask you on the Mac.
 Now: ${new Date(now).toISOString()}.`;
 
@@ -85,11 +123,52 @@ export function relay(deps: Deps) {
     return content.map((item) => item.text ?? "").join("\n") || "That tool is unavailable right now.";
   };
 
-  const answer = async (handle: string, link: Link, text: string) => {
+  const uploadFile = async (link: Link, mimeType: string, bytes: Uint8Array): Promise<string | null> => {
+    if (!link.context || !config.context || bytes.byteLength > maxFileBytes) return null;
+    const id = `file:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+    const reply = await deps.fetch(new URL(`/v1/context/files/${id}`, config.context), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${link.context}`, "content-type": mimeType },
+      body: bytes,
+    }).catch(() => null);
+    return reply?.status === 200 ? id : null;
+  };
+
+  const prepareAttachments = async (link: Link, attachments: readonly Attachment[]) => {
+    const parts: Part[] = [];
+    const notes: string[] = [];
+    let inlineUsed = 0;
+    for (const item of attachments) {
+      const mimeType = resolveMime(item.mimeType, item.name ?? item.path);
+      if (!mimeType) continue;
+      const bytes = item.data ?? readAttachment(item.path);
+      if (!bytes || bytes.byteLength === 0 || bytes.byteLength > maxFileBytes) continue;
+      const fileId = await uploadFile(link, mimeType, bytes);
+      const canInline = inlineUsed + bytes.byteLength <= maxInlineBytes;
+      if (canInline) {
+        parts.push({ inlineData: { mimeType, data: Buffer.from(bytes).toString("base64") } });
+        inlineUsed += bytes.byteLength;
+      }
+      notes.push(`[Attachment: ${mimeType}${fileId ? `, file=${fileId}` : ""}${canInline ? "" : ", too large to attach inline"}]`);
+    }
+    return { parts, notes };
+  };
+
+  const stripInline = (contents: Content[]): Content[] =>
+    contents.map((item) => ({
+      role: item.role,
+      parts: item.parts.filter((part) => !part.inlineData),
+    })).filter((item) => item.parts.length > 0);
+
+  const answer = async (handle: string, link: Link, text: string, attachments: readonly Attachment[] = []) => {
     const now = deps.now();
     const known = histories.get(handle);
-    const contents: Content[] = known && now - known.at < freshFor ? known.contents : [];
-    contents.push({ role: "user", parts: [{ text }] });
+    const contents: Content[] = known && now - known.at < freshFor ? [...known.contents] : [];
+    const prepared = await prepareAttachments(link, attachments);
+    const userText = [text, ...prepared.notes].filter(Boolean).join("\n");
+    const userParts: Part[] = [...prepared.parts, ...(userText ? [{ text: userText }] : [])];
+    if (!userParts.length) return "I couldn't read that attachment.";
+    contents.push({ role: "user", parts: userParts });
     const tools = await declarations(link);
     for (let step = 0; step < maxSteps; step++) {
       const body = {
@@ -105,7 +184,7 @@ export function relay(deps: Deps) {
       contents.push({ role: "model", parts: content.parts });
       const calls = content.parts.filter((part) => part.functionCall);
       if (!calls.length) {
-        histories.set(handle, { contents: contents.slice(-keepTurns), at: now });
+        histories.set(handle, { contents: stripInline(contents).slice(-keepTurns), at: now });
         return content.parts.map((part) => part.text ?? "").join("").trim() || "👍";
       }
       const responses: Part[] = [];
@@ -119,9 +198,9 @@ export function relay(deps: Deps) {
     return "That took more steps than I can do over text. Ask me on your Mac.";
   };
 
-  const handle = async ({ handle, text }: Incoming) => {
+  const handle = async ({ handle, text, attachments = [] }: Incoming) => {
     const link = deps.links.get(handle);
-    const trimmed = text.trim();
+    const trimmed = text.replace(/\uFFFC/g, "").trim();
     if (link && trimmed.toUpperCase() === "STOP") {
       deps.links.delete(handle);
       histories.delete(handle);
@@ -144,8 +223,8 @@ export function relay(deps: Deps) {
       introduced.set(handle, deps.now());
       return deps.send(handle, "Hi, I'm Friday. To text me, say \"text Friday\" to Friday on your Mac and send me the code it gives you.");
     }
-    if (!trimmed) return;
-    return deps.send(handle, await answer(handle, link, trimmed));
+    if (!trimmed && !attachments.length) return;
+    return deps.send(handle, await answer(handle, link, trimmed, attachments));
   };
 
   return {
@@ -202,13 +281,21 @@ if (import.meta.main) {
     JOIN chat c ON c.ROWID = j.chat_id
     WHERE m.ROWID > ? AND m.is_from_me = 0 AND m.item_type = 0 AND c.style = 45
     ORDER BY m.ROWID`);
+  const attachmentsOf = db.query<{ filename: string | null; mime: string | null; name: string | null }, [number]>(`
+    SELECT a.filename AS filename, a.mime_type AS mime, a.transfer_name AS name
+    FROM attachment a
+    JOIN message_attachment_join j ON j.attachment_id = a.ROWID
+    WHERE j.message_id = ?`);
   let last = Number(read("state.json", {}).last ?? db.query<{ last: number }, []>("SELECT COALESCE(MAX(ROWID), 0) AS last FROM message").get()!.last);
   console.log(`Friday relay: ${links.size} linked, reading after message ${last}`);
   setInterval(() => {
     const rows = newer.all(last);
     for (const row of rows) {
       last = row.id;
-      void service.receive({ id: row.id, handle: row.handle, text: row.text ?? decodeBody(row.body) });
+      const attachments: Attachment[] = attachmentsOf.all(row.id)
+        .filter((item): item is { filename: string; mime: string | null; name: string | null } => typeof item.filename === "string" && item.filename.length > 0)
+        .map((item) => ({ path: item.filename, mimeType: item.mime, name: item.name }));
+      void service.receive({ id: row.id, handle: row.handle, text: row.text ?? decodeBody(row.body), attachments });
     }
     if (rows.length) write("state.json", { last });
   }, 1500);
