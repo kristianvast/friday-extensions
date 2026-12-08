@@ -4,11 +4,5 @@
   "author": "Kristian Vastveit",
   "summary": "Turn your cursor into an animated tapping pointer (tiny hand, cat paw, middle child, classic arrow, or Friday) with 5 click-energy levels, mood slider, tap flashes, sounds, Presentation Mode, and multi-monitor support.",
   "version": "1.0.0",
-  "tools": [
-    "pokey_toggle",
-    "pokey_configure",
-    "pokey_poke",
-    "pokey_status"
-  ],
-  "instructions": "Use pokey_* tools when the user wants to turn on or off the Pokey tapping cursor, switch pointer styles (hand, paw, middle, arrow, friday), adjust mood, size, color, sound, or tap flashes, toggle Presentation Mode, or trigger a playful poke on screen."
+  "tools": []
 }

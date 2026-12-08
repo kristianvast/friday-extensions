@@ -22,7 +22,8 @@ fn describe_matches_manifest() -> TestResult {
     let manifest = load_manifest(repo_root()?, "pokey")?;
     let described = PokeyPlugin::new().describe(1);
     verify_matches_manifest(&described, &manifest)?;
-    assert_eq!(described.tools.len(), 4);
+    assert_eq!(described.tools.len(), 0);
+    assert_eq!(described.instructions, None);
     assert_eq!(described.uses, Vec::<String>::new());
     Ok(())
 }
@@ -105,29 +106,31 @@ fn config_presets_and_validation_work() {
 }
 
 #[test]
-fn plugin_tool_lifecycle_and_error_handling() {
+fn plugin_event_lifecycle_and_error_handling() {
     let config_path =
         std::env::temp_dir().join(format!("friday-pokey-contract-{}.json", std::process::id()));
     let plugin = PokeyPlugin::with_config_path(config_path.clone());
 
-    let status = plugin.call("pokey_status", json!({}), false);
+    let loaded = plugin.load("test-lease");
+    assert_eq!(loaded.get("ok"), Some(&json!(true)));
+    assert_eq!(loaded.get("enabled"), Some(&json!(false)));
+
+    let status = plugin.event("pokey_status", json!({}));
     assert_eq!(status.get("enabled"), Some(&json!(false)));
 
-    let on = plugin.call(
+    let on = plugin.event(
         "pokey_toggle",
         json!({ "enabled": true, "presentation_mode": true }),
-        false,
     );
     assert_eq!(on.get("enabled"), Some(&json!(true)));
     assert_eq!(on.get("presentation_mode"), Some(&json!(true)));
 
-    let bad_style = plugin.call("pokey_configure", json!({ "style": "invalid" }), false);
+    let bad_style = plugin.event("pokey_configure", json!({ "style": "invalid" }));
     assert!(bad_style.get("error").is_some());
 
-    let configured = plugin.call(
+    let configured = plugin.event(
         "pokey_configure",
         json!({ "style": "paw", "color": "pink", "size": "large", "mood": "playful", "sound": "pop", "muted": true }),
-        false,
     );
     let cfg = configured.get("config").and_then(|v| v.as_object());
     assert_eq!(cfg.and_then(|m| m.get("style")), Some(&json!("paw")));
@@ -136,25 +139,24 @@ fn plugin_tool_lifecycle_and_error_handling() {
     assert!(config_path.is_file());
 
     let reloaded = PokeyPlugin::with_config_path(config_path.clone());
-    let reloaded_status = reloaded.call("pokey_status", json!({}), false);
+    let reloaded_status = reloaded.event("pokey_status", json!({}));
     assert_eq!(
         reloaded_status.get("config").and_then(|v| v.get("style")),
         Some(&json!("paw"))
     );
 
-    let burst = plugin.call(
-        "pokey_poke",
-        json!({ "count": 4, "x": 320, "y": 240 }),
-        false,
-    );
+    let burst = plugin.event("pokey_poke", json!({ "count": 4, "x": 320, "y": 240 }));
     assert_eq!(burst.get("ok"), Some(&json!(true)));
     assert_eq!(burst.get("count"), Some(&json!(4)));
 
-    let bad_intensity = plugin.call("pokey_poke", json!({ "intensity": "nuclear" }), false);
+    let bad_intensity = plugin.event("pokey_poke", json!({ "intensity": "nuclear" }));
     assert!(bad_intensity.get("error").is_some());
 
+    let ignored = plugin.event("voice_state", json!({ "active": true }));
+    assert_eq!(ignored, json!({}));
+
     let _unloaded = plugin.unload();
-    let after = plugin.call("pokey_status", json!({}), false);
+    let after = plugin.event("pokey_status", json!({}));
     assert_eq!(after.get("enabled"), Some(&json!(false)));
     assert_eq!(after.get("presentation_mode"), Some(&json!(false)));
 

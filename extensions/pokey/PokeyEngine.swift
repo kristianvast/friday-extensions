@@ -11,10 +11,21 @@ final class PokeyEngine: @unchecked Sendable {
     private var physics = TapPhysics()
     private let sound = PokeySound()
     private var overlay: PokeyOverlay?
-    private var menu: PokeyMenu?
 
     private var hasLiveAppKit: Bool {
         ProcessInfo.processInfo.environment["FRIDAY_POKEY_HEADLESS"] != "1" && NSApp != nil && NSApp.isRunning
+    }
+
+    func load() -> JSON {
+        if hasLiveAppKit {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.ensureOverlay()
+                    self.overlay?.syncVisibility()
+                }
+            }
+        }
+        return status()
     }
 
     func status() -> JSON {
@@ -38,7 +49,7 @@ final class PokeyEngine: @unchecked Sendable {
             }
             return (enabled, statusLocked())
         }
-        syncUI(active: state.0)
+        syncUI()
         return state.1
     }
 
@@ -92,17 +103,16 @@ final class PokeyEngine: @unchecked Sendable {
             updated.presentationHotkey = phk.lowercased()
         }
 
-        let isEnabled = lock.withLock { () -> Bool in
+        lock.withLock {
             config = updated
             updated.save()
-            return enabled
         }
         if let previewPath = args["render_preview_path"] as? String, !previewPath.isEmpty {
             if !PokeyArt.renderPreviewSheet(to: URL(fileURLWithPath: previewPath)) {
                 return ["error": "Failed to render preview PNG to \(previewPath)."]
             }
         }
-        syncUI(active: isEnabled)
+        syncUI()
         return status()
     }
 
@@ -118,7 +128,7 @@ final class PokeyEngine: @unchecked Sendable {
         let x = (args["x"] as? NSNumber)?.doubleValue ?? Double(NSEvent.mouseLocation.x)
         let y = (args["y"] as? NSNumber)?.doubleValue ?? Double(NSEvent.mouseLocation.y)
 
-        let result = lock.withLock { () -> (TapLevel, PokeyConfig, Int, Bool) in
+        let result = lock.withLock { () -> (TapLevel, PokeyConfig, Int) in
             if !enabled { enabled = true }
             let now = ProcessInfo.processInfo.systemUptime
             var lastLevel: TapLevel = .gentle
@@ -128,9 +138,9 @@ final class PokeyEngine: @unchecked Sendable {
                     mood: config.mood, flashesEnabled: config.flashesEnabled, forcedLevel: forced
                 )
             }
-            return (lastLevel, config, physics.streak, enabled)
+            return (lastLevel, config, physics.streak)
         }
-        syncUI(active: result.3)
+        syncUI()
         sound.play(preset: result.1.sound, customPath: result.1.customSoundPath, level: result.0, volume: result.1.volume, muted: result.1.muted)
         return ["ok": true, "level": result.0.rawValue, "streak": result.2, "count": count, "style": result.1.style.rawValue, "x": x, "y": y]
     }
@@ -145,75 +155,49 @@ final class PokeyEngine: @unchecked Sendable {
         guard hasLiveAppKit else { return }
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                self.overlay?.stop(); self.overlay = nil
-                self.menu?.hide(); self.menu = nil
+                self.overlay?.stop()
+                self.overlay = nil
             }
         }
     }
 
-    private func syncUI(active: Bool) {
+    private func syncUI() {
         guard hasLiveAppKit else { return }
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                if active { self.ensureUI() }
+                self.ensureOverlay()
                 self.overlay?.syncVisibility()
             }
         }
     }
 
     @MainActor
-    private func ensureUI() {
-        if overlay == nil {
-            let ov = PokeyOverlay()
-            ov.currentState = { [weak self] in
-                guard let self else { return (false, false, PokeyConfig(), TapPhysics()) }
-                return self.lock.withLock { (self.enabled, self.presentationMode, self.config, self.physics) }
-            }
-            ov.onClick = { [weak self] point in
-                guard let self else { return }
-                let (lvl, cfg) = self.lock.withLock { () -> (TapLevel, PokeyConfig) in
-                    let l = self.physics.triggerClick(
-                        at: ProcessInfo.processInfo.systemUptime, x: Double(point.x), y: Double(point.y),
-                        mood: self.config.mood, flashesEnabled: self.config.flashesEnabled
-                    )
-                    return (l, self.config)
-                }
-                self.sound.play(preset: cfg.sound, customPath: cfg.customSoundPath, level: lvl, volume: cfg.volume, muted: cfg.muted)
-            }
-            ov.onToggleHotkey = { [weak self] in _ = self?.toggle(enabled: nil, presentationMode: nil) }
-            ov.onPresentationHotkey = { [weak self] in
-                guard let self else { return }
-                let next = !self.lock.withLock { self.presentationMode }
-                _ = self.toggle(enabled: true, presentationMode: next)
-            }
-            ov.start()
-            overlay = ov
+    private func ensureOverlay() {
+        guard overlay == nil else { return }
+        let ov = PokeyOverlay()
+        ov.currentState = { [weak self] in
+            guard let self else { return (false, false, PokeyConfig(), TapPhysics()) }
+            return self.lock.withLock { (self.enabled, self.presentationMode, self.config, self.physics) }
         }
-        if menu == nil {
-            let m = PokeyMenu()
-            m.snapshot = { [weak self] in
-                guard let self else { return (false, false, PokeyConfig()) }
-                return self.lock.withLock { (self.enabled, self.presentationMode, self.config) }
+        ov.onClick = { [weak self] point in
+            guard let self else { return }
+            let (lvl, cfg) = self.lock.withLock { () -> (TapLevel, PokeyConfig) in
+                let l = self.physics.triggerClick(
+                    at: ProcessInfo.processInfo.systemUptime, x: Double(point.x), y: Double(point.y),
+                    mood: self.config.mood, flashesEnabled: self.config.flashesEnabled
+                )
+                return (l, self.config)
             }
-            m.onToggle = { [weak self] in _ = self?.toggle(enabled: nil, presentationMode: nil) }
-            m.onPresentationToggle = { [weak self] in
-                guard let self else { return }
-                let next = !self.lock.withLock { self.presentationMode }
-                _ = self.toggle(enabled: true, presentationMode: next)
-            }
-            m.onUpdate = { [weak self] mutate in
-                guard let self else { return }
-                let isEnabled = self.lock.withLock { () -> Bool in
-                    mutate(&self.config)
-                    self.config.save()
-                    return self.enabled
-                }
-                self.syncUI(active: isEnabled)
-            }
-            m.onTestPoke = { [weak self] in _ = self?.poke(["count": 2]) }
-            m.show()
-            menu = m
+            self.sound.play(preset: cfg.sound, customPath: cfg.customSoundPath, level: lvl, volume: cfg.volume, muted: cfg.muted)
         }
+        ov.onToggleHotkey = { [weak self] in _ = self?.toggle(enabled: nil, presentationMode: nil) }
+        ov.onPresentationHotkey = { [weak self] in
+            guard let self else { return }
+            let next = !self.lock.withLock { self.presentationMode }
+            _ = self.toggle(enabled: true, presentationMode: next)
+        }
+        ov.start()
+        overlay = ov
     }
 
     private func statusLocked() -> JSON {

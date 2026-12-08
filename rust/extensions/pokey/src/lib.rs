@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use friday_ext_common::arg_str;
 use friday_plugin_abi::{DescribeReply, Plugin, export_plugin};
 use serde_json::{Value, json};
 
@@ -193,18 +192,25 @@ impl Plugin for PokeyPlugin {
         schema::describe_reply()
     }
 
-    fn call(&self, tool: &str, arguments: Value, _spoken: bool) -> Value {
-        match tool {
-            "pokey_toggle" => self.toggle(&arguments),
-            "pokey_configure" => self.configure(&arguments),
-            "pokey_poke" => self.poke(&arguments),
+    fn load(&self, _lease: &str) -> Value {
+        let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::status_json(&st)
+    }
+
+    fn call(&self, _tool: &str, _arguments: Value, _spoken: bool) -> Value {
+        json!({ "error": "Pokey exposes no LLM tools; control it through Friday's UI or events." })
+    }
+
+    fn event(&self, name: &str, payload: Value) -> Value {
+        match name {
+            "pokey_toggle" => self.toggle(&payload),
+            "pokey_configure" => self.configure(&payload),
+            "pokey_poke" => self.poke(&payload),
             "pokey_status" => {
                 let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
                 Self::status_json(&st)
             }
-            _ => {
-                json!({ "error": format!("Unknown pokey tool '{}'.", arg_str(&arguments, "tool")) })
-            }
+            _ => json!({}),
         }
     }
 

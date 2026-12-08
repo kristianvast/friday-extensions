@@ -39,31 +39,28 @@ function callPlugin(payload: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(new CString(ptr).toString());
 }
 
-function callTool(tool: string, args: Record<string, unknown> = {}): Record<string, unknown> {
-  return callPlugin({ op: "call", tool, arguments: args });
+function sendEvent(name: string, payload: Record<string, unknown> = {}): Record<string, unknown> {
+  return callPlugin({ op: "event", name, payload });
 }
 
 const described = callPlugin({ op: "describe", friday: 1 });
-const toolNames = ((described.tools as Array<{ name: string }>) ?? []).map((t) => t.name).sort();
-assert(
-  toolNames.join(",") === "pokey_configure,pokey_poke,pokey_status,pokey_toggle",
-  `unexpected tool names: ${toolNames.join(",")}`,
-);
+const tools = (described.tools as unknown[]) ?? [];
+assert(tools.length === 0, `Pokey should expose no LLM tools, got ${tools.length}`);
+assert(!described.instructions, "Pokey should not add LLM instructions");
 
 const loaded = callPlugin({ op: "load", lease: "test-lease" });
-assert(Object.keys(loaded).length === 0 && !loaded.error, `load failed: ${JSON.stringify(loaded)}`);
+assert(loaded.ok === true && loaded.enabled === false, `unexpected load reply: ${JSON.stringify(loaded)}`);
 
-const initial = callTool("pokey_status");
-assert(initial.enabled === false, "expected disabled initially");
-assert(initial.presentation_mode === false, "expected presentation mode off initially");
+const initial = sendEvent("pokey_status");
+assert(initial.enabled === false && initial.presentation_mode === false, "expected disabled initially");
 
-const turnedOn = callTool("pokey_toggle", { enabled: true });
+const turnedOn = sendEvent("pokey_toggle", { enabled: true });
 assert(turnedOn.enabled === true, "expected enabled after toggle on");
 
-const presOn = callTool("pokey_toggle", { presentation_mode: true });
+const presOn = sendEvent("pokey_toggle", { presentation_mode: true });
 assert(presOn.enabled === true && presOn.presentation_mode === true, "expected presentation mode active");
 
-const configured = callTool("pokey_configure", {
+const configured = sendEvent("pokey_configure", {
   style: "friday",
   color: "mint",
   size: "loud",
@@ -93,27 +90,30 @@ assert(
   "preview file must be a valid PNG",
 );
 
-const badStyle = callTool("pokey_configure", { style: "laser" });
+const badStyle = sendEvent("pokey_configure", { style: "laser" });
 assert(typeof badStyle.error === "string", "invalid style must return error");
-const badColor = callTool("pokey_configure", { color: "not-a-color" });
+const badColor = sendEvent("pokey_configure", { color: "not-a-color" });
 assert(typeof badColor.error === "string", "invalid color must return error");
-const badSound = callTool("pokey_configure", { sound: "nonexistent-sound" });
+const badSound = sendEvent("pokey_configure", { sound: "nonexistent-sound" });
 assert(typeof badSound.error === "string", "invalid sound must return error");
-const badHotkey = callTool("pokey_configure", { hotkey: "ctrl+nonexistent" });
+const badHotkey = sendEvent("pokey_configure", { hotkey: "ctrl+nonexistent" });
 assert(typeof badHotkey.error === "string", "invalid hotkey must return error");
 
-const pokeBurst = callTool("pokey_poke", { count: 4, x: 400, y: 300 });
+const pokeBurst = sendEvent("pokey_poke", { count: 4, x: 400, y: 300 });
 assert(pokeBurst.ok === true && pokeBurst.count === 4 && pokeBurst.level === "mega", `unexpected burst: ${JSON.stringify(pokeBurst)}`);
 
-const forcedJab = callTool("pokey_poke", { intensity: "jab", count: 1 });
+const forcedJab = sendEvent("pokey_poke", { intensity: "jab", count: 1 });
 assert(forcedJab.ok === true && forcedJab.level === "jab", `unexpected forced poke: ${JSON.stringify(forcedJab)}`);
 
-const badIntensity = callTool("pokey_poke", { intensity: "nuclear" });
+const badIntensity = sendEvent("pokey_poke", { intensity: "nuclear" });
 assert(typeof badIntensity.error === "string", "invalid intensity must return error");
+
+const ignored = sendEvent("voice_state", { active: true });
+assert(Object.keys(ignored).length === 0, "unrelated broadcast events should return empty object");
 
 const unloaded = callPlugin({ op: "unload" });
 assert(Object.keys(unloaded).length === 0, "unload should return empty object");
-const afterUnload = callTool("pokey_status");
+const afterUnload = sendEvent("pokey_status");
 assert(afterUnload.enabled === false && afterUnload.presentation_mode === false, "unload must disable Pokey");
 
 lib.close();

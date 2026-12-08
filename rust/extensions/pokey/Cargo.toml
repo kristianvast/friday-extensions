@@ -13,10 +13,12 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 dirs.workspace = true
-friday-ext-common.workspace = true
 friday-plugin-abi.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+friday-ext-common.workspace = true
 
 [lints]
 workspace = true
