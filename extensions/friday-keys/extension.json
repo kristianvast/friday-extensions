@@ -1,0 +1,15 @@
+{
+  "id": "friday-keys",
+  "name": "Friday Keys",
+  "author": "Kristian Vastveit",
+  "summary": "Satisfying mechanical keyboard, mouse click, and scroll sounds with 7 switch profiles, spatial stereo audio, randomized pitch, trackpad haptics, custom WAV packs, and automatic sleep during Friday voice and meetings.",
+  "version": "1.0.0",
+  "tools": [
+    "keys_status",
+    "keys_configure",
+    "keys_preview",
+    "keys_stats",
+    "keys_packs"
+  ],
+  "instructions": "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Japanese Black, Crystal Purple, Oreo, Cardboard, Milky Yellow, Super Red, Cream, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state."
+}
