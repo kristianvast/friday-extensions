@@ -81,7 +81,7 @@ To ship an update, bump `version`.
 
 ## License
 
-- **First-party extensions** (author Kristian Vastveit: `animations`, `cloud-handoff`, `friday-agents`, `local-models`), the app listings and the scripts are licensed under the [GNU AGPL v3.0](LICENSE), like [Friday](https://github.com/kristianvast/friday) itself.
+- **First-party extensions** (author Kristian Vastveit: `animations`, `cloud-handoff`, `friday-agents`; `local-models` by David Remenyik (@DavidRemenyik)), the app listings and the scripts are licensed under the [GNU AGPL v3.0](LICENSE), like [Friday](https://github.com/kristianvast/friday) itself.
 - **Community extensions** are MIT: each one carries its own `extensions/<id>/LICENSE` with the MIT License and its author's name, which overrides the repository license for that folder.
 
 Friday Chat lives in [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) under MIT.

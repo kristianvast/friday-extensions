@@ -1,7 +1,7 @@
 {
   "id": "local-models",
   "name": "Local Models",
-  "author": "Friday",
+  "author": "David Remenyik (@DavidRemenyik)",
   "summary": "Installing downloads about 7.7 GB of text and vision models plus the MLX runtime (requires uv). While enabled and ready, Friday uses this Mac instead of your configured backend.",
   "version": "1.0.0",
   "tools": [],

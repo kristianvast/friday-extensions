@@ -70,7 +70,7 @@
     {
       "id": "local-models",
       "name": "Local Models",
-      "author": "Friday",
+      "author": "David Remenyik (@DavidRemenyik)",
       "summary": "Installing downloads local text and vision models plus the runtime (MLX on macOS; llama.cpp on Windows and Linux). While enabled and ready, Friday uses this computer instead of your configured backend.",
       "version": "1.0.0",
       "tools": [],
