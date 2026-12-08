@@ -1,6 +1,6 @@
 import Foundation
 
-private let notchWidgetInstructions = "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock alerts, or checking/joining upcoming Calendar meetings — call the notch_* tools."
+private let notchWidgetInstructions = "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking/liking/copying music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock/Lock Screen/Keep Awake/Weather alerts, or checking/joining upcoming Calendar meetings — call the notch_* tools."
 
 @_cdecl("friday_plugin_host")
 public func fridayPluginHost(_ callback: @escaping HostCallback) {
@@ -21,50 +21,68 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
             "tools": [
                 [
                     "name": "notch_status",
-                    "description": "Inspect Friday Notch's current notch state, settings, Now Playing track, Focus mode, Battery, Calendar events, and permissions.",
+                    "description": "Inspect Friday Notch's current notch state, settings, Now Playing track, Weather, Focus mode, Battery, Calendar events, and permissions.",
                     "parameters": ["type": "object", "properties": [:]],
                 ],
                 [
                     "name": "notch_configure",
-                    "description": "Configure Friday Notch Dynamic Island settings in Friday's notch (enable/disable, Now Playing, live waveform style, HUD replacement & bar style, Battery/AirPods/Focus/Lock alerts, Calendar, Duo/Now Playing/Calendar expanded mode, swipe gestures, haptics, sounds).",
+                    "description": "Configure any Friday Notch Dynamic Island setting (Now Playing, waveform style, artwork flip, HUD replacement/style/speed/stretch, Battery/AirPods/Focus/Lock/Lock Screen/Keep Awake, Calendar month grid/weather/Time-to-Leave/hourly chime, notch width/height tuning, swipe gestures, haptics, sounds).",
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "enabled": ["type": "boolean", "description": "Enable or disable Friday Notch in Friday's notch."],
-                            "now_playing_enabled": ["type": "boolean", "description": "Show Now Playing in the notch."],
-                            "live_waveform": ["type": "boolean", "description": "Enable live audio waveform."],
-                            "waveform_style": ["type": "string", "description": "Waveform color style: artwork, color, mono, or gradient."],
-                            "hud_enabled": ["type": "boolean", "description": "Replace macOS Volume, Brightness, and Keyboard Backlight HUDs with notch bars."],
-                            "hud_progress_style": ["type": "string", "description": "HUD bar style: stylized, accent, white, or decibel."],
-                            "hud_show_percentage": ["type": "boolean", "description": "Show numeric percentage on HUD bars."],
-                            "battery_alerts": ["type": "boolean", "description": "Show charging, low battery, and low power mode alerts."],
-                            "low_battery_threshold": ["type": "integer", "description": "Low battery alert percentage (5-50)."],
-                            "bluetooth_alerts": ["type": "boolean", "description": "Show AirPods and Bluetooth headphone connection alerts."],
-                            "focus_enabled": ["type": "boolean", "description": "Show Focus mode badge and notifications."],
-                            "focus_replaces_waveform": ["type": "boolean", "description": "Replace compact waveform with Focus icon while Focus is active."],
-                            "lock_alerts": ["type": "boolean", "description": "Show unlock alert and play lock/unlock chimes."],
-                            "lock_sounds": ["type": "boolean", "description": "Play crisp lock/unlock chimes."],
-                            "calendar_enabled": ["type": "boolean", "description": "Show Calendar events and upcoming meeting peeks."],
-                            "calendar_peek_minutes": ["type": "integer", "description": "Minutes before an event to show a quick peek (1-30)."],
-                            "expanded_mode": ["type": "string", "description": "Default expanded notch layout: duo, nowPlaying, or calendar."],
-                            "expand_on_hover": ["type": "boolean", "description": "Auto-expand Friday Notch when hovering the notch."],
-                            "swipe_gestures": ["type": "boolean", "description": "Enable trackpad swipe gestures on the notch."],
-                            "haptics": ["type": "boolean", "description": "Enable trackpad haptics."],
-                            "sounds": ["type": "boolean", "description": "Enable subtle chimes for Friday Notch alerts."],
-                            "hide_in_fullscreen": ["type": "boolean", "description": "Hide Friday Notch notch overlay while in fullscreen apps."],
-                            "open_accessibility_settings": ["type": "boolean", "description": "Open macOS Accessibility settings for HUD key interception."],
-                            "request_calendar": ["type": "boolean", "description": "Request macOS Calendar access."],
+                            "enabled": ["type": "boolean"],
+                            "expanded_mode": ["type": "string", "description": "duo, nowPlaying, or calendar"],
+                            "expand_on_hover": ["type": "boolean"],
+                            "now_playing_enabled": ["type": "boolean"],
+                            "live_waveform": ["type": "boolean"],
+                            "waveform_style": ["type": "string", "description": "artwork, gradient, color, or mono"],
+                            "disable_artwork_flip": ["type": "boolean"],
+                            "hide_media_title_extras": ["type": "boolean"],
+                            "hide_while_source_app_is_active": ["type": "boolean"],
+                            "hud_enabled": ["type": "boolean"],
+                            "hud_progress_style": ["type": "string", "description": "stylized, accent, white, decibel, or glow"],
+                            "hud_speed": ["type": "string", "description": "smooth, fast, or instant"],
+                            "hud_show_percentage": ["type": "boolean"],
+                            "hud_edge_stretch": ["type": "boolean"],
+                            "battery_alerts": ["type": "boolean"],
+                            "bluetooth_alerts": ["type": "boolean"],
+                            "bluetooth_3d_models": ["type": "boolean"],
+                            "focus_enabled": ["type": "boolean"],
+                            "focus_replaces_waveform": ["type": "boolean"],
+                            "lock_alerts": ["type": "boolean"],
+                            "lock_sounds": ["type": "boolean"],
+                            "enable_lock_screen": ["type": "boolean"],
+                            "lock_screen_style": ["type": "string", "description": "glass, frosted, or clear"],
+                            "keep_awake": ["type": "boolean"],
+                            "calendar_enabled": ["type": "boolean"],
+                            "calendar_app": ["type": "string", "description": "calendar, fantastical, or notionCalendar"],
+                            "always_show_month_view": ["type": "boolean"],
+                            "show_weather_on_empty_day": ["type": "boolean"],
+                            "notify_when_time_to_leave": ["type": "boolean"],
+                            "transport_type": ["type": "string", "description": "drive, walk, or transit"],
+                            "play_hourly_chime": ["type": "boolean"],
+                            "progressive_blur": ["type": "boolean"],
+                            "contrast_outline": ["type": "boolean"],
+                            "notch_adjusted_width": ["type": "number"],
+                            "notch_adjusted_height": ["type": "number"],
+                            "hide_in_fullscreen": ["type": "boolean"],
+                            "hide_while_gaming": ["type": "boolean"],
+                            "hide_in_mission_control": ["type": "boolean"],
+                            "hide_from_screen_capture": ["type": "boolean"],
+                            "haptics": ["type": "boolean"],
+                            "sounds": ["type": "boolean"],
                         ],
                     ],
                 ],
                 [
                     "name": "notch_media",
-                    "description": "Control currently playing media in the notch (play, pause, toggle, next, previous, seek, shuffle, repeat, open_app).",
+                    "description": "Control currently playing media in the notch (play, pause, toggle, next, previous, seek, shuffle, repeat, favorite, copy_link, speed, open_app).",
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "action": ["type": "string", "description": "One of: play, pause, toggle, next, previous, seek, shuffle, repeat, open_app."],
-                            "position": ["type": "number", "description": "Target playback position in seconds (used with seek)."],
+                            "action": ["type": "string"],
+                            "position": ["type": "number"],
+                            "speed": ["type": "number"],
                         ],
                         "required": ["action"],
                     ],
@@ -75,38 +93,38 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "kind": ["type": "string", "description": "HUD kind: volume, brightness, or keyboard."],
-                            "value": ["type": "number", "description": "Absolute value from 0.0 to 1.0."],
-                            "delta": ["type": "number", "description": "Relative adjustment delta, e.g. 0.1 or -0.1."],
-                            "muted": ["type": "boolean", "description": "Set mute state for volume HUD."],
-                            "preview": ["type": "boolean", "description": "Preview the HUD bar without changing system hardware."],
+                            "kind": ["type": "string", "description": "volume, brightness, or keyboard"],
+                            "value": ["type": "number"],
+                            "delta": ["type": "number"],
+                            "muted": ["type": "boolean"],
+                            "preview": ["type": "boolean"],
                         ],
                     ],
                 ],
                 [
                     "name": "notch_peek",
-                    "description": "Show or preview an Friday Notch quick-peek alert in the notch (airpods, charging, low_battery, focus, lock, event, or custom), or dismiss the active peek.",
+                    "description": "Show or preview an Friday Notch quick-peek alert (airpods, charging, low_battery, focus, lock, event, leave, or custom), or dismiss.",
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "preset": ["type": "string", "description": "Preset preview: airpods, charging, low_battery, focus, lock, event."],
-                            "title": ["type": "string", "description": "Custom peek title."],
-                            "subtitle": ["type": "string", "description": "Custom peek subtitle."],
-                            "icon": ["type": "string", "description": "SF Symbol icon name."],
-                            "color": ["type": "string", "description": "Accent hex color (#RRGGBB)."],
-                            "badge": ["type": "string", "description": "Short trailing badge text."],
-                            "dismiss": ["type": "boolean", "description": "Dismiss the active quick peek."],
+                            "preset": ["type": "string"],
+                            "title": ["type": "string"],
+                            "subtitle": ["type": "string"],
+                            "icon": ["type": "string"],
+                            "color": ["type": "string"],
+                            "badge": ["type": "string"],
+                            "dismiss": ["type": "boolean"],
                         ],
                     ],
                 ],
                 [
                     "name": "notch_calendar",
-                    "description": "List upcoming Calendar events shown in Friday Notch, request Calendar access, or join an upcoming meeting link.",
+                    "description": "List upcoming Calendar events, request Calendar access, or join a meeting link.",
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "action": ["type": "string", "description": "One of: list, request, join."],
-                            "event_id": ["type": "string", "description": "Optional event id to join."],
+                            "action": ["type": "string", "description": "list, request, or join"],
+                            "event_id": ["type": "string"],
                         ],
                     ],
                 ],
@@ -116,8 +134,8 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
                     "parameters": [
                         "type": "object",
                         "properties": [
-                            "open": ["type": "boolean", "description": "True to expand, false to collapse, omit to toggle."],
-                            "mode": ["type": "string", "description": "Optional layout mode: duo, nowPlaying, or calendar."],
+                            "open": ["type": "boolean"],
+                            "mode": ["type": "string", "description": "duo, nowPlaying, or calendar"],
                         ],
                     ],
                 ],
@@ -145,22 +163,14 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         reply = [:]
     case "call":
         switch input["tool"] as? String {
-        case "notch_status":
-            reply = NotchWidgetEngine.shared.status()
-        case "notch_configure":
-            reply = NotchWidgetEngine.shared.configure(args)
-        case "notch_media":
-            reply = NotchWidgetEngine.shared.mediaTool(args)
-        case "notch_hud":
-            reply = NotchWidgetEngine.shared.hudTool(args)
-        case "notch_peek":
-            reply = NotchWidgetEngine.shared.peekTool(args)
-        case "notch_calendar":
-            reply = NotchWidgetEngine.shared.calendarTool(args)
-        case "notch_expand":
-            reply = NotchWidgetEngine.shared.setExpanded(args["open"] as? Bool, mode: args["mode"] as? String)
-        default:
-            reply = ["error": "Unknown notchWidget tool."]
+        case "notch_status": reply = NotchWidgetEngine.shared.status()
+        case "notch_configure": reply = NotchWidgetEngine.shared.configure(args)
+        case "notch_media": reply = NotchWidgetEngine.shared.mediaTool(args)
+        case "notch_hud": reply = NotchWidgetEngine.shared.hudTool(args)
+        case "notch_peek": reply = NotchWidgetEngine.shared.peekTool(args)
+        case "notch_calendar": reply = NotchWidgetEngine.shared.calendarTool(args)
+        case "notch_expand": reply = NotchWidgetEngine.shared.setExpanded(args["open"] as? Bool, mode: args["mode"] as? String)
+        default: reply = ["error": "Unknown notchWidget tool."]
         }
     default:
         reply = [:]

@@ -16,5 +16,5 @@
     "notch_calendar",
     "notch_expand"
   ],
-  "instructions": "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock alerts, or checking/joining upcoming Calendar meetings — call the notch_* tools."
+  "instructions": "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking/liking/copying music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock/Lock Screen/Keep Awake/Weather alerts, or checking/joining upcoming Calendar meetings — call the notch_* tools."
 }

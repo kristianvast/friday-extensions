@@ -1,18 +1,24 @@
 import AppKit
 import CoreAudio
+import CoreLocation
 import EventKit
 import Foundation
+import IOBluetooth
 import IOKit.ps
+import IOKit.pwr_mgt
+import MapKit
 
 struct NotchWidgetFocusState: Equatable {
     var active: Bool = false
+    var id: String = ""
     var name: String = ""
     var symbol: String = "moon.fill"
-    var colorHex: String = "#A78BFA"
+    var colorHex: String = "#A855F7"
 
     func toJSON() -> [String: Any] {
         [
             "active": active,
+            "id": id,
             "name": name,
             "symbol": symbol,
             "color_hex": colorHex,
@@ -34,6 +40,28 @@ struct NotchWidgetBatteryState: Equatable {
             "is_plugged_in": isPluggedIn,
             "is_low_power": isLowPower,
             "has_battery": hasBattery,
+        ]
+    }
+}
+
+struct NotchWidgetWeatherState: Equatable {
+    var available: Bool = false
+    var temperatureC: Double = 0
+    var condition: String = ""
+    var symbol: String = "sun.max.fill"
+    var precipitationChance: Int = 0
+    var locationName: String = ""
+    var isNight: Bool = false
+
+    func toJSON() -> [String: Any] {
+        [
+            "available": available,
+            "temperature_c": temperatureC,
+            "condition": condition,
+            "symbol": symbol,
+            "precipitation_chance": precipitationChance,
+            "location_name": locationName,
+            "is_night": isNight,
         ]
     }
 }
@@ -73,9 +101,11 @@ struct NotchWidgetPeekState: Equatable {
     var title: String = ""
     var subtitle: String = ""
     var icon: String = "sparkles"
-    var colorHex: String = "#34D399"
+    var colorHex: String = "#2DD4BF"
     var badgeText: String = ""
     var batteryPercent: Int? = nil
+    var videoPath: String = ""
+    var isUnlocking: Bool = false
     var actionLabel: String = ""
     var actionURL: String = ""
     var sequence: Int = 0
@@ -91,6 +121,8 @@ struct NotchWidgetPeekState: Equatable {
             "icon": icon,
             "color_hex": colorHex,
             "badge_text": badgeText,
+            "video_path": videoPath,
+            "is_unlocking": isUnlocking,
             "action_label": actionLabel,
             "action_url": actionURL,
             "sequence": sequence,
@@ -108,28 +140,48 @@ final class SystemMonitors {
 
     private var battery = NotchWidgetBatteryState()
     private var focus = NotchWidgetFocusState()
+    private var weather = NotchWidgetWeatherState()
     private var events: [NotchWidgetCalendarEvent] = []
+    private var monthIndicators: [String: [String]] = [:]
     private var connectedAudioDevice: String = ""
     private var warnedLowBattery = false
     private var peekedEventIDs = Set<String>()
+    private var peekedLeaveIDs = Set<String>()
+    private var lastHourlyChimeHour: Int = -1
+    private var lastWeatherFetch: Double = 0
+    private var cachedCoords: (lat: Double, lon: Double, city: String)?
+    private var keepAwakeAssertion: IOPMAssertionID = 0
+    private var isScreenLocked = false
+    private var isScreenSaver = false
+    private var isGaming = false
+    private var isMissionControl = false
+
     private var observers: [NSObjectProtocol] = []
     private var distObservers: [NSObjectProtocol] = []
     private var pollTimer: DispatchSourceTimer?
 
     private var onBatteryChange: ((NotchWidgetBatteryState, NotchWidgetBatteryState) -> Void)?
     private var onFocusChange: ((NotchWidgetFocusState) -> Void)?
-    private var onBluetoothConnect: ((String, String, Int?) -> Void)?
-    private var onLockChange: ((Bool) -> Void)?
-    private var onCalendarUpdate: (([NotchWidgetCalendarEvent], NotchWidgetCalendarEvent?) -> Void)?
+    private var onBluetoothConnect: ((String, String, String, Int?) -> Void)?
+    private var onLockChange: ((Bool, Bool) -> Void)?
+    private var onCalendarUpdate: (([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void)?
+    private var onTimeToLeave: ((NotchWidgetCalendarEvent, Int) -> Void)?
+    private var onWeatherUpdate: ((NotchWidgetWeatherState) -> Void)?
+    private var onContextChange: ((Bool, Bool) -> Void)?
+    private var onHourlyChime: (() -> Void)?
     private var settingsProvider: () -> NotchWidgetSettings = { NotchWidgetSettings() }
 
     func start(
         settings: @escaping () -> NotchWidgetSettings,
         onBattery: @escaping (NotchWidgetBatteryState, NotchWidgetBatteryState) -> Void,
         onFocus: @escaping (NotchWidgetFocusState) -> Void,
-        onBluetooth: @escaping (String, String, Int?) -> Void,
-        onLock: @escaping (Bool) -> Void,
-        onCalendar: @escaping ([NotchWidgetCalendarEvent], NotchWidgetCalendarEvent?) -> Void
+        onBluetooth: @escaping (String, String, String, Int?) -> Void,
+        onLock: @escaping (Bool, Bool) -> Void,
+        onCalendar: @escaping ([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void,
+        onTimeToLeave: @escaping (NotchWidgetCalendarEvent, Int) -> Void,
+        onWeather: @escaping (NotchWidgetWeatherState) -> Void,
+        onContext: @escaping (Bool, Bool) -> Void,
+        onHourlyChime: @escaping () -> Void
     ) {
         lock.lock()
         settingsProvider = settings
@@ -138,37 +190,72 @@ final class SystemMonitors {
         onBluetoothConnect = onBluetooth
         onLockChange = onLock
         onCalendarUpdate = onCalendar
+        self.onTimeToLeave = onTimeToLeave
+        onWeatherUpdate = onWeather
+        onContextChange = onContext
+        self.onHourlyChime = onHourlyChime
         lock.unlock()
 
         battery = readBattery()
         focus = readFocus()
         connectedAudioDevice = currentOutputDeviceName()
+        lastHourlyChimeHour = Calendar.current.component(.hour, from: Date())
         refreshCalendar(triggerPeek: false)
+        setKeepAwake(settings().keepAwake)
+        queue.async { [weak self] in self?.refreshWeatherIfNeeded(force: true) }
 
-        let lowPowerObs = NotificationCenter.default.addObserver(
+        observers.append(NotificationCenter.default.addObserver(
             forName: Notification.Name.NSProcessInfoPowerStateDidChange,
             object: nil,
             queue: nil
         ) { [weak self] _ in
             self?.queue.async { self?.pollBattery() }
-        }
-        observers.append(lowPowerObs)
+        })
 
-        let calObs = NotificationCenter.default.addObserver(
+        observers.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
             object: eventStore,
             queue: nil
         ) { [weak self] _ in
             self?.queue.async { self?.refreshCalendar(triggerPeek: false) }
-        }
-        observers.append(calObs)
+        })
 
         let dnc = DistributedNotificationCenter.default()
         distObservers.append(dnc.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.onLockChange?(true) }
+            self?.queue.async {
+                self?.lock.lock()
+                self?.isScreenLocked = true
+                let ss = self?.isScreenSaver ?? false
+                self?.lock.unlock()
+                self?.onLockChange?(true, ss)
+            }
         })
         distObservers.append(dnc.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: nil) { [weak self] _ in
-            self?.queue.async { self?.onLockChange?(false) }
+            self?.queue.async {
+                self?.lock.lock()
+                self?.isScreenLocked = false
+                self?.isScreenSaver = false
+                self?.lock.unlock()
+                self?.onLockChange?(false, false)
+            }
+        })
+        distObservers.append(dnc.addObserver(forName: Notification.Name("com.apple.screensaver.didstart"), object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async {
+                self?.lock.lock()
+                self?.isScreenSaver = true
+                let locked = self?.isScreenLocked ?? false
+                self?.lock.unlock()
+                self?.onLockChange?(locked, true)
+            }
+        })
+        distObservers.append(dnc.addObserver(forName: Notification.Name("com.apple.screensaver.didstop"), object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async {
+                self?.lock.lock()
+                self?.isScreenSaver = false
+                let locked = self?.isScreenLocked ?? false
+                self?.lock.unlock()
+                self?.onLockChange?(locked, false)
+            }
         })
 
         var devAddr = AudioObjectPropertyAddress(
@@ -181,15 +268,21 @@ final class SystemMonitors {
         }
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 2.0, repeating: 8.0, leeway: .seconds(1))
+        timer.schedule(deadline: .now() + 2.0, repeating: 6.0, leeway: .seconds(1))
         var ticks = 0
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             ticks += 1
             self.pollBattery()
             self.pollFocus()
-            if ticks % 4 == 0 {
+            self.pollContextGuards()
+            self.checkHourlyChime()
+            if ticks % 5 == 0 {
                 self.refreshCalendar(triggerPeek: true)
+                self.checkTimeToLeave()
+            }
+            if ticks % 150 == 0 {
+                self.refreshWeatherIfNeeded(force: false)
             }
         }
         pollTimer = timer
@@ -199,29 +292,47 @@ final class SystemMonitors {
     func stop() {
         pollTimer?.cancel()
         pollTimer = nil
+        setKeepAwake(false)
         for obs in observers { NotificationCenter.default.removeObserver(obs) }
         observers.removeAll()
         for obs in distObservers { DistributedNotificationCenter.default().removeObserver(obs) }
         distObservers.removeAll()
     }
 
-    func batterySnapshot() -> NotchWidgetBatteryState {
-        lock.lock(); defer { lock.unlock() }; return battery
+    func setKeepAwake(_ enabled: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if enabled {
+            guard keepAwakeAssertion == 0 else { return }
+            var id: IOPMAssertionID = 0
+            let status = IOPMAssertionCreateWithName(
+                kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                "Friday Notch Keep Awake" as CFString,
+                &id
+            )
+            if status == kIOReturnSuccess {
+                keepAwakeAssertion = id
+            }
+        } else if keepAwakeAssertion != 0 {
+            IOPMAssertionRelease(keepAwakeAssertion)
+            keepAwakeAssertion = 0
+        }
     }
 
-    func focusSnapshot() -> NotchWidgetFocusState {
-        lock.lock(); defer { lock.unlock() }; return focus
-    }
-
-    func calendarSnapshot() -> [NotchWidgetCalendarEvent] {
-        lock.lock(); defer { lock.unlock() }; return events
+    func batterySnapshot() -> NotchWidgetBatteryState { lock.lock(); defer { lock.unlock() }; return battery }
+    func focusSnapshot() -> NotchWidgetFocusState { lock.lock(); defer { lock.unlock() }; return focus }
+    func weatherSnapshot() -> NotchWidgetWeatherState { lock.lock(); defer { lock.unlock() }; return weather }
+    func calendarSnapshot() -> [NotchWidgetCalendarEvent] { lock.lock(); defer { lock.unlock() }; return events }
+    func monthIndicatorsSnapshot() -> [String: [String]] { lock.lock(); defer { lock.unlock() }; return monthIndicators }
+    func contextSnapshot() -> (locked: Bool, saver: Bool, gaming: Bool, missionControl: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        return (isScreenLocked, isScreenSaver, isGaming, isMissionControl)
     }
 
     var calendarAuthorized: Bool {
         let status = EKEventStore.authorizationStatus(for: .event)
-        if #available(macOS 14.0, *) {
-            return status == .fullAccess || status == .authorized
-        }
+        if #available(macOS 14.0, *) { return status == .fullAccess || status == .authorized }
         return status == .authorized
     }
 
@@ -239,19 +350,25 @@ final class SystemMonitors {
         }
     }
 
-    private func pollBattery() {
-        let next = readBattery()
-        lock.lock()
-        let prev = battery
-        let changed = next != prev
-        battery = next
-        if next.percentage > settingsProvider().lowBatteryThreshold + 3 || next.isCharging {
-            warnedLowBattery = false
+    func openCalendarApp(preferred: String, date: Date = Date()) {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy-MM-dd"
+        let iso = fmt.string(from: date)
+        switch preferred {
+        case "fantastical":
+            if let url = URL(string: "x-fantastical3://show?date=\(iso)"), NSWorkspace.shared.open(url) { return }
+        case "notionCalendar":
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.cron.electron") {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                return
+            }
+        default:
+            break
         }
-        let cb = onBatteryChange
-        lock.unlock()
-        if changed {
-            cb?(prev, next)
+        let interval = Int(date.timeIntervalSinceReferenceDate)
+        if let url = URL(string: "calshow:\(interval)"), NSWorkspace.shared.open(url) { return }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 
@@ -263,6 +380,62 @@ final class SystemMonitors {
         }
         warnedLowBattery = true
         return true
+    }
+
+    private func pollContextGuards() {
+        let front = NSWorkspace.shared.frontmostApplication
+        let bid = (front?.bundleIdentifier ?? "").lowercased()
+        let gamingNow = bid.contains("steam") || bid.contains("game") || bid.contains("riot") || bid.contains("blizzard") || bid.contains("epicgames") || bid.contains("minecraft") || bid.contains("roblox")
+
+        var missionNow = false
+        if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] {
+            for win in list {
+                let owner = (win[kCGWindowOwnerName as String] as? String) ?? ""
+                let name = (win[kCGWindowName as String] as? String) ?? ""
+                let layer = (win[kCGWindowLayer as String] as? Int) ?? 0
+                if owner == "Dock" && (name.contains("Mission Control") || layer == 18) {
+                    missionNow = true
+                    break
+                }
+            }
+        }
+
+        lock.lock()
+        let changed = gamingNow != isGaming || missionNow != isMissionControl
+        isGaming = gamingNow
+        isMissionControl = missionNow
+        let cb = onContextChange
+        lock.unlock()
+        if changed {
+            cb?(gamingNow, missionNow)
+        }
+    }
+
+    private func checkHourlyChime() {
+        let s = settingsProvider()
+        guard s.enabled && s.playHourlyChime else { return }
+        let now = Date()
+        let cal = Calendar.current
+        let hour = cal.component(.hour, from: now)
+        let minute = cal.component(.minute, from: now)
+        if minute == 0 && hour != lastHourlyChimeHour {
+            lastHourlyChimeHour = hour
+            onHourlyChime?()
+        }
+    }
+
+    private func pollBattery() {
+        let next = readBattery()
+        lock.lock()
+        let prev = battery
+        let changed = next != prev
+        battery = next
+        if next.percentage > settingsProvider().lowBatteryThreshold + 3 || next.isCharging {
+            warnedLowBattery = false
+        }
+        let cb = onBatteryChange
+        lock.unlock()
+        if changed { cb?(prev, next) }
     }
 
     private func readBattery() -> NotchWidgetBatteryState {
@@ -298,26 +471,43 @@ final class SystemMonitors {
             || lower.contains("sony")
             || lower.contains("wh-")
             || lower.contains("wf-")
-            || outputIsBluetooth()
+            || isBluetoothOutputDevice(name: name)
         guard isExternalHeadphones else { return }
 
         let icon: String
+        let videoFile: String
         if lower.contains("airpods max") {
             icon = "airpodsmax"
+            if lower.contains("blue") { videoFile = "airpods-max-blue.mp4" }
+            else if lower.contains("green") { videoFile = "airpods-max-green.mp4" }
+            else if lower.contains("midnight") { videoFile = "airpods-max-midnight.mp4" }
+            else if lower.contains("starlight") { videoFile = "airpods-max-starlight.mp4" }
+            else if lower.contains("orange") { videoFile = "airpods-max-orange.mp4" }
+            else if lower.contains("purple") { videoFile = "airpods-max-purple.mp4" }
+            else if lower.contains("red") { videoFile = "airpods-max-red.mp4" }
+            else if lower.contains("silver") { videoFile = "airpods-max-silver.mp4" }
+            else { videoFile = "airpods-max-space-gray.mp4" }
+        } else if lower.contains("airpods pro 3") {
+            icon = "airpodspro"; videoFile = "airpods-pro-3.mp4"
+        } else if lower.contains("airpods pro 2") {
+            icon = "airpodspro"; videoFile = "airpods-pro-2.mp4"
         } else if lower.contains("airpods pro") {
-            icon = "airpodspro"
+            icon = "airpodspro"; videoFile = "airpods-pro-2.mp4"
+        } else if lower.contains("airpods 4") {
+            icon = "airpods.gen4"; videoFile = "airpods-4.mp4"
         } else if lower.contains("airpods") {
-            icon = "airpods.gen3"
+            icon = "airpods.gen3"; videoFile = "airpods-3.mp4"
         } else if lower.contains("beats") {
-            icon = "beats.headphones"
+            icon = "beats.headphones"; videoFile = ""
         } else {
-            icon = "headphones"
+            icon = "headphones"; videoFile = ""
         }
+        let videoPath = videoFile.isEmpty ? "" : NotchWidgetSettingsStore.assetPath(videoFile)
         let batteryPct = lookupBluetoothBattery(matching: name)
-        onBluetoothConnect?(name, icon, batteryPct)
+        onBluetoothConnect?(name, icon, videoPath, batteryPct)
     }
 
-    private func defaultOutputDevice() -> AudioDeviceID? {
+    private func currentOutputDeviceName() -> String {
         var dev = kAudioObjectUnknown
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var addr = AudioObjectPropertyAddress(
@@ -326,12 +516,7 @@ final class SystemMonitors {
             mElement: kAudioObjectPropertyElementMain
         )
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev) == noErr,
-              dev != kAudioObjectUnknown else { return nil }
-        return dev
-    }
-
-    private func currentOutputDeviceName() -> String {
-        guard let dev = defaultOutputDevice() else { return "" }
+              dev != kAudioObjectUnknown else { return "" }
         var cfName: CFString = "" as CFString
         var nameSize = UInt32(MemoryLayout<CFString>.size)
         var nameAddr = AudioObjectPropertyAddress(
@@ -343,17 +528,9 @@ final class SystemMonitors {
         return cfName as String
     }
 
-    private func outputIsBluetooth() -> Bool {
-        guard let dev = defaultOutputDevice() else { return false }
-        var transport: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        var addr = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyTransportType,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &transport) == noErr else { return false }
-        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    private func isBluetoothOutputDevice(name: String) -> Bool {
+        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return false }
+        return paired.contains { $0.isConnected() && ($0.name ?? "").lowercased() == name.lowercased() }
     }
 
     private func lookupBluetoothBattery(matching name: String) -> Int? {
@@ -371,7 +548,7 @@ final class SystemMonitors {
             var currentMatches = false
             for line in text.components(separatedBy: "\n") {
                 if line.contains("\"Product\"") {
-                    currentMatches = line.lowercased().contains(lower) || lower.contains("airpods") && line.lowercased().contains("airpods")
+                    currentMatches = line.lowercased().contains(lower) || (lower.contains("airpods") && line.lowercased().contains("airpods"))
                 } else if currentMatches && line.contains("\"BatteryPercent\"") {
                     let digits = line.components(separatedBy: "=").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     if let pct = Int(digits), (0...100).contains(pct) { return pct }
@@ -388,9 +565,7 @@ final class SystemMonitors {
         focus = next
         let cb = onFocusChange
         lock.unlock()
-        if changed {
-            cb?(next)
-        }
+        if changed { cb?(next) }
     }
 
     private func readFocus() -> NotchWidgetFocusState {
@@ -404,9 +579,7 @@ final class SystemMonitors {
               let details = first["assertionDetails"] as? [String: Any],
               let modeID = details["assertionDetailsModeIdentifier"] as? String,
               !modeID.isEmpty
-        else {
-            return NotchWidgetFocusState()
-        }
+        else { return NotchWidgetFocusState() }
 
         let mapped = mapFocusMode(modeID)
         var name = mapped.name
@@ -422,34 +595,32 @@ final class SystemMonitors {
            let mode = entry["mode"] as? [String: Any] {
             if let customName = mode["name"] as? String, !customName.isEmpty { name = customName }
             if let customSym = mode["symbolImageName"] as? String, !customSym.isEmpty { symbol = customSym }
-            if let tint = mode["tintColorName"] as? String {
-                colorHex = mapTintName(tint) ?? colorHex
-            }
+            if let tint = mode["tintColorName"] as? String { colorHex = mapTintName(tint) ?? colorHex }
         }
-        return NotchWidgetFocusState(active: true, name: name, symbol: symbol, colorHex: colorHex)
+        return NotchWidgetFocusState(active: true, id: modeID, name: name, symbol: symbol, colorHex: colorHex)
     }
 
     private func mapFocusMode(_ id: String) -> (name: String, symbol: String, colorHex: String) {
         switch id {
-        case "com.apple.donotdisturb.mode.default": return ("Do Not Disturb", "moon.fill", "#8B5CF6")
-        case "com.apple.sleep.sleep-mode": return ("Sleep", "bed.double.fill", "#38BDF8")
-        case "com.apple.focus.work": return ("Work", "briefcase.fill", "#60A5FA")
-        case "com.apple.focus.personal-time": return ("Personal", "person.fill", "#A78BFA")
-        case "com.apple.donotdisturb.mode.driving": return ("Driving", "car.fill", "#34D399")
+        case "com.apple.donotdisturb.mode.default": return ("Do Not Disturb", "moon.fill", "#A855F7")
+        case "com.apple.sleep.sleep-mode": return ("Sleep", "bed.double.fill", "#7DD3FC")
+        case "com.apple.focus.work": return ("Work", "briefcase.fill", "#38BDF8")
+        case "com.apple.focus.personal-time": return ("Personal", "person.fill", "#A855F7")
+        case "com.apple.donotdisturb.mode.driving": return ("Driving", "car.fill", "#2DD4BF")
         case "com.apple.donotdisturb.mode.workout", "com.apple.focus.fitness": return ("Fitness", "figure.run", "#4ADE80")
-        case "com.apple.focus.gaming": return ("Gaming", "gamecontroller.fill", "#818CF8")
+        case "com.apple.focus.gaming": return ("Gaming", "gamecontroller.fill", "#6366F1")
         case "com.apple.focus.reading": return ("Reading", "book.fill", "#F59E0B")
         case "com.apple.focus.mindfulness": return ("Mindfulness", "sparkles", "#2DD4BF")
-        case "com.apple.focus.reduce-interruptions": return ("Reduce Interruptions", "sparkles", "#A855F7")
-        default: return ("Focus", "moon.fill", "#8B5CF6")
+        case "com.apple.focus.reduce-interruptions": return ("Reduce Interruptions", "sparkles", "#D946EF")
+        default: return ("Focus", "moon.fill", "#A855F7")
         }
     }
 
     private func mapTintName(_ name: String) -> String? {
         let lower = name.lowercased()
-        if lower.contains("purple") || lower.contains("indigo") { return "#8B5CF6" }
+        if lower.contains("purple") || lower.contains("indigo") { return "#A855F7" }
         if lower.contains("blue") || lower.contains("cyan") { return "#38BDF8" }
-        if lower.contains("green") || lower.contains("mint") { return "#34D399" }
+        if lower.contains("green") || lower.contains("mint") { return "#4ADE80" }
         if lower.contains("orange") || lower.contains("amber") { return "#FB923C" }
         if lower.contains("pink") || lower.contains("red") { return "#FB7185" }
         if lower.contains("teal") { return "#2DD4BF" }
@@ -460,36 +631,49 @@ final class SystemMonitors {
         guard calendarAuthorized else {
             lock.lock()
             events = []
+            monthIndicators = [:]
             let cb = onCalendarUpdate
             lock.unlock()
-            cb?([], nil)
+            cb?([], [:], nil)
             return
         }
         let now = Date()
         let cal = Calendar.current
-        let start = cal.startOfDay(for: now)
-        let end = cal.date(byAdding: .day, value: 2, to: start) ?? now.addingTimeInterval(172_800)
-        let pred = eventStore.predicateForEvents(withStart: start, end: end, calendars: nil)
-        let raw = eventStore.events(matching: pred)
-            .filter { $0.endDate > now || $0.isAllDay }
-            .sorted { $0.startDate < $1.startDate }
-            .prefix(8)
+        let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? cal.startOfDay(for: now)
+        let monthEnd = cal.date(byAdding: .month, value: 1, to: monthStart) ?? now.addingTimeInterval(2_592_000)
+        let pred = eventStore.predicateForEvents(withStart: monthStart, end: monthEnd, calendars: nil)
+        let allMonth = eventStore.events(matching: pred).sorted { $0.startDate < $1.startDate }
 
-        let mapped: [NotchWidgetCalendarEvent] = raw.map { ev in
-            let meeting = extractMeetingLink(from: ev)
-            return NotchWidgetCalendarEvent(
-                id: ev.eventIdentifier ?? UUID().uuidString,
-                title: ev.title ?? "Untitled Event",
-                startTime: ev.startDate.timeIntervalSince1970,
-                endTime: ev.endDate.timeIntervalSince1970,
-                isAllDay: ev.isAllDay,
-                calendarTitle: ev.calendar.title,
-                colorHex: hexFromCGColor(ev.calendar.cgColor),
-                location: ev.location ?? "",
-                meetingURL: meeting?.url ?? "",
-                meetingLabel: meeting?.label ?? ""
-            )
+        let dayFmt = DateFormatter()
+        dayFmt.dateFormat = "yyyy-MM-dd"
+        var indicators: [String: [String]] = [:]
+        for ev in allMonth {
+            let key = dayFmt.string(from: ev.startDate)
+            let hex = hexFromCGColor(ev.calendar.cgColor)
+            var list = indicators[key] ?? []
+            if list.count < 3 && !list.contains(hex) { list.append(hex) }
+            indicators[key] = list
         }
+
+        let upcomingWindowEnd = cal.date(byAdding: .day, value: 14, to: cal.startOfDay(for: now)) ?? monthEnd
+        let mapped: [NotchWidgetCalendarEvent] = allMonth
+            .filter { ($0.endDate > now || $0.isAllDay) && $0.startDate < upcomingWindowEnd }
+            .prefix(24)
+            .map { ev in
+                let meeting = extractMeetingLink(from: ev)
+                return NotchWidgetCalendarEvent(
+                    id: ev.eventIdentifier ?? UUID().uuidString,
+                    title: ev.title ?? "Untitled Event",
+                    startTime: ev.startDate.timeIntervalSince1970,
+                    endTime: ev.endDate.timeIntervalSince1970,
+                    isAllDay: ev.isAllDay,
+                    calendarTitle: ev.calendar.title,
+                    colorHex: hexFromCGColor(ev.calendar.cgColor),
+                    location: ev.location ?? "",
+                    meetingURL: meeting?.url ?? "",
+                    meetingLabel: meeting?.label ?? ""
+                )
+            }
 
         var peekEvent: NotchWidgetCalendarEvent?
         let leadSeconds = Double(settingsProvider().calendarPeekMinutes) * 60.0
@@ -506,9 +690,110 @@ final class SystemMonitors {
 
         lock.lock()
         events = mapped
+        monthIndicators = indicators
         let cb = onCalendarUpdate
         lock.unlock()
-        cb?(mapped, peekEvent)
+        cb?(mapped, indicators, peekEvent)
+    }
+
+    private func checkTimeToLeave() {
+        let s = settingsProvider()
+        guard s.enabled && s.calendarEnabled && s.notifyWhenTimeToLeave else { return }
+        guard let coords = cachedCoords else { return }
+        let now = Date().timeIntervalSince1970
+        let candidates = calendarSnapshot().filter {
+            !$0.isAllDay && !$0.location.isEmpty && !$0.location.lowercased().hasPrefix("http")
+                && ($0.startTime - now) > 120 && ($0.startTime - now) < 7200
+                && !peekedLeaveIDs.contains($0.id)
+        }
+        guard let next = candidates.first else { return }
+
+        let geocoder = CLGeocoder()
+        geocoder.geocodeAddressString(next.location) { [weak self] placemarks, _ in
+            guard let self, let destCoord = placemarks?.first?.location?.coordinate else { return }
+            let req = MKDirections.Request()
+            req.source = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: coords.lat, longitude: coords.lon)))
+            req.destination = MKMapItem(placemark: MKPlacemark(coordinate: destCoord))
+            switch s.transportType {
+            case "walk": req.transportType = .walking
+            case "transit": req.transportType = .transit
+            default: req.transportType = .automobile
+            }
+            MKDirections(request: req).calculateETA { [weak self] resp, _ in
+                guard let self, let eta = resp?.expectedTravelTime else { return }
+                let leaveLead = eta + Double(s.timeToLeaveBuffer) * 60.0
+                let until = next.startTime - Date().timeIntervalSince1970
+                if until <= leaveLead && until > 0 {
+                    self.lock.lock()
+                    let inserted = self.peekedLeaveIDs.insert(next.id).inserted
+                    let cb = self.onTimeToLeave
+                    self.lock.unlock()
+                    if inserted {
+                        cb?(next, max(1, Int((eta / 60.0).rounded())))
+                    }
+                }
+            }
+        }
+    }
+
+    func refreshWeatherIfNeeded(force: Bool) {
+        let now = Date().timeIntervalSince1970
+        if !force && (now - lastWeatherFetch) < 1800 { return }
+        lastWeatherFetch = now
+
+        if cachedCoords == nil {
+            if let geoURL = URL(string: "https://get.geojs.io/v1/ip/geo.json"),
+               let data = try? Data(contentsOf: geoURL),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let latStr = json["latitude"] as? String, let lonStr = json["longitude"] as? String,
+               let lat = Double(latStr), let lon = Double(lonStr) {
+                cachedCoords = (lat, lon, (json["city"] as? String) ?? "")
+            }
+        }
+        guard let coords = cachedCoords else { return }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(coords.lat)&longitude=\(coords.lon)&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&forecast_days=1"
+        guard let url = URL(string: urlStr),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let current = json["current"] as? [String: Any]
+        else { return }
+
+        let temp = (current["temperature_2m"] as? NSNumber)?.doubleValue ?? 0
+        let code = (current["weather_code"] as? NSNumber)?.intValue ?? 0
+        let isDay = ((current["is_day"] as? NSNumber)?.intValue ?? 1) == 1
+        let hour = Calendar.current.component(.hour, from: Date())
+        let probs = ((json["hourly"] as? [String: Any])?["precipitation_probability"] as? [NSNumber]) ?? []
+        let precip = hour < probs.count ? probs[hour].intValue : 0
+        let mapped = mapWMOWeather(code: code, isDay: isDay)
+
+        let next = NotchWidgetWeatherState(
+            available: true,
+            temperatureC: temp,
+            condition: mapped.label,
+            symbol: mapped.symbol,
+            precipitationChance: precip,
+            locationName: coords.city,
+            isNight: !isDay
+        )
+        lock.lock()
+        weather = next
+        let cb = onWeatherUpdate
+        lock.unlock()
+        cb?(next)
+    }
+
+    private func mapWMOWeather(code: Int, isDay: Bool) -> (label: String, symbol: String) {
+        switch code {
+        case 0: return ("Clear", isDay ? "sun.max.fill" : "moon.stars.fill")
+        case 1, 2: return ("Partly Cloudy", isDay ? "cloud.sun.fill" : "cloud.moon.fill")
+        case 3: return ("Cloudy", "cloud.fill")
+        case 45, 48: return ("Foggy", "cloud.fog.fill")
+        case 51, 53, 55: return ("Drizzle", "cloud.drizzle.fill")
+        case 61, 63, 65, 80, 81, 82: return ("Rain", isDay ? "cloud.sun.rain.fill" : "cloud.moon.rain.fill")
+        case 71, 73, 75, 85, 86: return ("Snow", "cloud.snow.fill")
+        case 95, 96, 99: return ("Thunderstorm", "cloud.bolt.rain.fill")
+        default: return ("Clear", isDay ? "sun.max.fill" : "moon.fill")
+        }
     }
 
     private func extractMeetingLink(from event: EKEvent) -> (url: String, label: String)? {

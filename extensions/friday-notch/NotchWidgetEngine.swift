@@ -17,9 +17,15 @@ final class NotchWidgetEngine {
     private var peek = NotchWidgetPeekState()
     private var battery = NotchWidgetBatteryState()
     private var focus = NotchWidgetFocusState()
+    private var weather = NotchWidgetWeatherState()
     private var events: [NotchWidgetCalendarEvent] = []
+    private var monthIndicators: [String: [String]] = [:]
     private var expanded = false
     private var voiceActive = false
+    private var isScreenLocked = false
+    private var isScreenSaver = false
+    private var isGaming = false
+    private var isMissionControl = false
     private var peekSeq = 0
     private var hudClearWork: DispatchWorkItem?
     private var peekClearWork: DispatchWorkItem?
@@ -52,31 +58,43 @@ final class NotchWidgetEngine {
             self?.handleMediaUpdate(snap, trackChanged: trackChanged)
         }
         hudMonitor.start(
-            isEnabled: { [weak self] in
-                guard let self else { return false }
-                let s = self.currentSettings()
-                return s.enabled && s.hudEnabled
-            },
-            durationProvider: { [weak self] in
-                self?.currentSettings().hudDuration ?? 1.6
-            },
-            onHUD: { [weak self] hudState in
-                self?.handleHUD(hudState)
-            }
+            settingsProvider: { [weak self] in self?.currentSettings() ?? NotchWidgetSettings() },
+            onHUD: { [weak self] hudState in self?.handleHUD(hudState) }
         )
         systemMonitors.start(
             settings: { [weak self] in self?.currentSettings() ?? NotchWidgetSettings() },
             onBattery: { [weak self] prev, next in self?.handleBattery(prev: prev, next: next) },
             onFocus: { [weak self] next in self?.handleFocus(next) },
-            onBluetooth: { [weak self] name, icon, pct in self?.handleBluetooth(name: name, icon: icon, battery: pct) },
-            onLock: { [weak self] locked in self?.handleLock(locked: locked) },
-            onCalendar: { [weak self] list, peekEvent in self?.handleCalendar(list, peekEvent: peekEvent) }
+            onBluetooth: { [weak self] name, icon, videoPath, pct in self?.handleBluetooth(name: name, icon: icon, videoPath: videoPath, battery: pct) },
+            onLock: { [weak self] locked, saver in self?.handleLock(locked: locked, saver: saver) },
+            onCalendar: { [weak self] list, indicators, peekEvent in self?.handleCalendar(list, indicators: indicators, peekEvent: peekEvent) },
+            onTimeToLeave: { [weak self] ev, mins in self?.handleTimeToLeave(ev, travelMinutes: mins) },
+            onWeather: { [weak self] w in
+                self?.lock.lock()
+                self?.weather = w
+                self?.lock.unlock()
+                self?.pushState()
+            },
+            onContext: { [weak self] gaming, mission in
+                self?.lock.lock()
+                self?.isGaming = gaming
+                self?.isMissionControl = mission
+                self?.lock.unlock()
+                self?.pushState()
+            },
+            onHourlyChime: { [weak self] in
+                guard let self else { return }
+                let s = self.currentSettings()
+                NotchWidgetSoundEngine.shared.play(.hourly, enabled: s.sounds)
+            }
         )
 
         lock.lock()
         battery = systemMonitors.batterySnapshot()
         focus = systemMonitors.focusSnapshot()
+        weather = systemMonitors.weatherSnapshot()
         events = systemMonitors.calendarSnapshot()
+        monthIndicators = systemMonitors.monthIndicatorsSnapshot()
         lock.unlock()
         pushState()
     }
@@ -104,6 +122,132 @@ final class NotchWidgetEngine {
         }
     }
 
+    func settingsReply() -> [String: Any] {
+        let s = currentSettings()
+        let accessLabel = hudMonitor.hasAccessibilityPermission ? "Granted" : "Needs Accessibility for HUD keys"
+        let calLabel = systemMonitors.calendarAuthorized ? "Connected" : "Not connected"
+        let assetsCount = (try? FileManager.default.contentsOfDirectory(atPath: NotchWidgetSettingsStore.assetsDir.path).count) ?? 0
+
+        let items: [[String: Any]] = [
+            ["key": "enabled", "label": "Active in Notch", "type": "toggle", "value": s.enabled, "section": "General", "detail": "Show Friday Notch Live Activities & HUDs unified inside Friday's notch"],
+            ["key": "expanded_mode", "label": "Expanded Layout", "type": "choice", "value": s.expandedMode, "section": "General", "options": [
+                ["value": "duo", "label": "Duo"],
+                ["value": "nowPlaying", "label": "Music"],
+                ["value": "calendar", "label": "Calendar"],
+            ]],
+            ["key": "expand_notch", "label": expanded ? "Collapse Notch" : "Expand Notch", "type": "button", "section": "General"],
+            ["key": "expand_on_hover", "label": "Expand on Hover", "type": "toggle", "value": s.expandOnHover, "section": "General"],
+            ["key": "swipe_to_toggle", "label": "Swipe to Toggle Open", "type": "toggle", "value": s.swipeToToggle, "section": "General"],
+            ["key": "swipe_to_skip", "label": "Swipe Horizontally to Skip", "type": "toggle", "value": s.swipeToSkip, "section": "General"],
+            ["key": "swipe_to_cycle_activity", "label": "Swipe to Cycle Activity", "type": "toggle", "value": s.swipeToCycleActivity, "section": "General"],
+            ["key": "progressive_blur", "label": "Progressive Blur", "type": "toggle", "value": s.progressiveBlur, "section": "General"],
+            ["key": "contrast_outline", "label": "Contrast Outline", "type": "toggle", "value": s.contrastOutline, "section": "General"],
+            ["key": "haptics", "label": "Haptic Feedback", "type": "toggle", "value": s.haptics, "section": "General"],
+            ["key": "sounds", "label": "Sound Effects", "type": "toggle", "value": s.sounds, "section": "General", "detail": assetsCount > 0 ? "Using Friday Notch audio & 3D assets" : "Using synthesized chimes"],
+            ["key": "hide_in_fullscreen", "label": "Hide in Fullscreen", "type": "toggle", "value": s.hideInFullscreen, "section": "General"],
+            ["key": "hide_while_gaming", "label": "Hide While Gaming", "type": "toggle", "value": s.hideWhileGaming, "section": "General"],
+            ["key": "hide_in_mission_control", "label": "Hide in Mission Control", "type": "toggle", "value": s.hideInMissionControl, "section": "General"],
+            ["key": "hide_from_screen_capture", "label": "Hide from Screen Capture", "type": "toggle", "value": s.hideFromScreenCapture, "section": "General"],
+
+            ["key": "now_playing_enabled", "label": "Now Playing", "type": "toggle", "value": s.nowPlayingEnabled, "section": "Now Playing"],
+            ["key": "live_waveform", "label": "Live Audio Waveform", "type": "toggle", "value": s.liveWaveform, "section": "Now Playing"],
+            ["key": "waveform_style", "label": "Waveform Style", "type": "choice", "value": s.waveformStyle, "section": "Now Playing", "options": [
+                ["value": "artwork", "label": "Artwork"],
+                ["value": "gradient", "label": "Gradient"],
+                ["value": "color", "label": "Accent"],
+                ["value": "mono", "label": "Mono"],
+            ]],
+            ["key": "disable_artwork_flip", "label": "Disable Artwork Flip", "type": "toggle", "value": s.disableArtworkFlip, "section": "Now Playing"],
+            ["key": "hide_media_title_extras", "label": "Hide Title Extras", "type": "toggle", "value": s.hideMediaTitleExtras, "section": "Now Playing", "detail": "Strips (feat. ...), Remastered, etc."],
+            ["key": "hide_while_source_app_is_active", "label": "Hide While Source Active", "type": "toggle", "value": s.hideWhileSourceAppIsActive, "section": "Now Playing"],
+
+            ["key": "hud_enabled", "label": "Replace System HUDs", "type": "toggle", "value": s.hudEnabled, "section": "HUDs", "detail": accessLabel],
+            ["key": "hud_progress_style", "label": "HUD Bar Style", "type": "choice", "value": s.hudProgressStyle, "section": "HUDs", "options": [
+                ["value": "stylized", "label": "Stylized"],
+                ["value": "accent", "label": "Accent"],
+                ["value": "white", "label": "White"],
+                ["value": "decibel", "label": "Decibel"],
+                ["value": "glow", "label": "Glow"],
+            ]],
+            ["key": "hud_speed", "label": "HUD Speed", "type": "choice", "value": s.hudSpeed, "section": "HUDs", "options": [
+                ["value": "smooth", "label": "Smooth"],
+                ["value": "fast", "label": "Fast"],
+                ["value": "instant", "label": "Instant"],
+            ]],
+            ["key": "hud_show_percentage", "label": "Show Percentage", "type": "toggle", "value": s.hudShowPercentage, "section": "HUDs"],
+            ["key": "hud_edge_stretch", "label": "Elastic Edge Stretch", "type": "toggle", "value": s.hudEdgeStretch, "section": "HUDs"],
+            ["key": "volume_feedback_sound", "label": "Volume Tick Sound", "type": "toggle", "value": s.volumeFeedbackSound, "section": "HUDs"],
+
+            ["key": "calendar_enabled", "label": "Calendar", "type": "toggle", "value": s.calendarEnabled, "section": "Calendar & Weather", "detail": calLabel],
+            ["key": "request_calendar", "label": "Allow Calendar Access", "type": "button", "section": "Calendar & Weather"],
+            ["key": "calendar_app", "label": "Open Events In", "type": "choice", "value": s.calendarApp, "section": "Calendar & Weather", "options": [
+                ["value": "calendar", "label": "Calendar"],
+                ["value": "fantastical", "label": "Fantastical"],
+                ["value": "notionCalendar", "label": "Notion"],
+            ]],
+            ["key": "always_show_month_view", "label": "Always Show Month Grid", "type": "toggle", "value": s.alwaysShowMonthView, "section": "Calendar & Weather"],
+            ["key": "show_weather_on_empty_day", "label": "Weather on Empty Day", "type": "toggle", "value": s.showWeatherOnEmptyDay, "section": "Calendar & Weather"],
+            ["key": "notify_when_time_to_leave", "label": "Time to Leave Alerts", "type": "toggle", "value": s.notifyWhenTimeToLeave, "section": "Calendar & Weather"],
+            ["key": "transport_type", "label": "Travel Mode", "type": "choice", "value": s.transportType, "section": "Calendar & Weather", "options": [
+                ["value": "drive", "label": "Drive"],
+                ["value": "walk", "label": "Walk"],
+                ["value": "transit", "label": "Transit"],
+            ]],
+            ["key": "play_hourly_chime", "label": "Hourly Chime", "type": "toggle", "value": s.playHourlyChime, "section": "Calendar & Weather"],
+
+            ["key": "battery_alerts", "label": "Battery & Charging Alerts", "type": "toggle", "value": s.batteryAlerts, "section": "Devices & Focus"],
+            ["key": "low_battery_threshold", "label": "Low Battery Threshold", "type": "slider", "value": Double(s.lowBatteryThreshold), "min": 5, "max": 40, "step": 5, "unit": "%", "section": "Devices & Focus"],
+            ["key": "bluetooth_alerts", "label": "AirPods & Bluetooth Popups", "type": "toggle", "value": s.bluetoothAlerts, "section": "Devices & Focus"],
+            ["key": "bluetooth_3d_models", "label": "3D AirPods Models", "type": "toggle", "value": s.bluetooth3DModels, "section": "Devices & Focus"],
+            ["key": "focus_enabled", "label": "Focus Mode Badge", "type": "toggle", "value": s.focusEnabled, "section": "Devices & Focus"],
+            ["key": "focus_replaces_waveform", "label": "Focus Replaces Waveform", "type": "toggle", "value": s.focusReplacesWaveform, "section": "Devices & Focus"],
+
+            ["key": "lock_alerts", "label": "Lock / Unlock Animation", "type": "toggle", "value": s.lockAlerts, "section": "Lock Screen"],
+            ["key": "lock_sounds", "label": "Lock / Unlock Chimes", "type": "toggle", "value": s.lockSounds, "section": "Lock Screen"],
+            ["key": "enable_lock_screen", "label": "Lock Screen Widgets", "type": "toggle", "value": s.enableLockScreen, "section": "Lock Screen"],
+            ["key": "lock_screen_style", "label": "Widget Material", "type": "choice", "value": s.lockScreenStyle, "section": "Lock Screen", "options": [
+                ["value": "glass", "label": "Glass"],
+                ["value": "frosted", "label": "Frosted"],
+                ["value": "clear", "label": "Clear"],
+            ]],
+            ["key": "keep_awake", "label": "Keep Display Awake", "type": "toggle", "value": s.keepAwake, "section": "Lock Screen"],
+
+            ["key": "notch_adjusted_width", "label": "Notch Width Tuning", "type": "slider", "value": s.notchAdjustedWidth, "min": -30, "max": 60, "step": 2, "unit": "pt", "section": "Notch Tuning"],
+            ["key": "notch_adjusted_height", "label": "Notch Height Tuning", "type": "slider", "value": s.notchAdjustedHeight, "min": -4, "max": 12, "step": 1, "unit": "pt", "section": "Notch Tuning"],
+
+            ["key": "preview_volume", "label": "Preview Volume HUD", "type": "button", "section": "Previews"],
+            ["key": "preview_brightness", "label": "Preview Brightness HUD", "type": "button", "section": "Previews"],
+            ["key": "preview_airpods", "label": "Preview 3D AirPods", "type": "button", "section": "Previews"],
+            ["key": "preview_unlock", "label": "Preview Unlock Shackle", "type": "button", "section": "Previews"],
+            ["key": "preview_event", "label": "Preview Meeting Peek", "type": "button", "section": "Previews"],
+        ]
+        return ["settings": items]
+    }
+
+    func setSetting(key: String, value: Any?) -> [String: Any] {
+        switch key {
+        case "expand_notch":
+            _ = setExpanded(nil)
+        case "request_calendar":
+            systemMonitors.requestCalendarAccess { [weak self] _ in self?.pushState() }
+        case "preview_volume":
+            _ = hudTool(["kind": "volume", "value": 0.72, "preview": true])
+        case "preview_brightness":
+            _ = hudTool(["kind": "brightness", "value": 0.68, "preview": true])
+        case "preview_airpods":
+            _ = peekTool(["preset": "airpods"])
+        case "preview_unlock":
+            _ = peekTool(["preset": "lock"])
+        case "preview_event":
+            _ = peekTool(["preset": "event"])
+        default:
+            var patch: [String: Any] = [:]
+            if let value { patch[key] = value }
+            _ = configure(patch)
+        }
+        return settingsReply()
+    }
+
     func handleEvent(name: String, payload: [String: Any]) {
         switch name {
         case "voice_state":
@@ -125,14 +269,20 @@ final class NotchWidgetEngine {
         guard let action = payload["action"] as? String else { return }
         let s = currentSettings()
         switch action {
-        case "media_toggle", "media_play", "media_pause", "media_next", "media_previous", "media_shuffle", "media_repeat", "media_open":
+        case "media_toggle", "media_play", "media_pause", "media_next", "media_previous", "media_shuffle", "media_repeat", "media_open", "media_favorite", "media_copy_link", "media_speed":
             let verb = action.replacingOccurrences(of: "media_", with: "")
             let mapped = verb == "open" ? "open_app" : verb
             NotchWidgetSoundEngine.shared.performHaptic(s.haptics)
-            _ = mediaMonitor.control(mapped)
+            let speed = (payload["speed"] as? NSNumber)?.doubleValue
+            _ = mediaMonitor.control(mapped, speed: speed)
         case "media_seek":
             if let pos = (payload["position"] as? NSNumber)?.doubleValue {
                 _ = mediaMonitor.control("seek", position: pos)
+            }
+        case "volume_set":
+            if let vol = (payload["value"] as? NSNumber)?.doubleValue {
+                _ = hudMonitor.setVolume(vol, emitHUD: false)
+                pushState()
             }
         case "expand":
             let open = (payload["open"] as? Bool) ?? true
@@ -148,16 +298,25 @@ final class NotchWidgetEngine {
                 NotchWidgetSettingsStore.save(updated)
                 pushState()
             }
+        case "cycle_activity":
+            let order = ["duo", "nowPlaying", "calendar"]
+            let idx = order.firstIndex(of: s.expandedMode) ?? 0
+            let nextMode = order[(idx + 1) % order.count]
+            _ = setExpanded(true, mode: nextMode)
         case "dismiss_peek":
             clearPeek()
         case "open_url":
             if let raw = payload["url"] as? String, let url = URL(string: raw) {
-                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                NSWorkspace.shared.open(url)
             }
+        case "calendar_open_app":
+            let ts = (payload["date"] as? NSNumber)?.doubleValue
+            let date = ts.map { Date(timeIntervalSince1970: $0) } ?? Date()
+            systemMonitors.openCalendarApp(preferred: s.calendarApp, date: date)
         case "request_calendar":
-            systemMonitors.requestCalendarAccess { [weak self] _ in
-                self?.pushState()
-            }
+            systemMonitors.requestCalendarAccess { [weak self] _ in self?.pushState() }
+        case "toggle_keep_awake":
+            _ = configure(["keep_awake": !s.keepAwake])
         default:
             break
         }
@@ -171,6 +330,7 @@ final class NotchWidgetEngine {
         let p = peek
         let b = battery
         let f = focus
+        let w = weather
         let evs = events
         let exp = expanded
         lock.unlock()
@@ -185,6 +345,7 @@ final class NotchWidgetEngine {
             "peek": p.toJSON(),
             "battery": b.toJSON(),
             "focus": f.toJSON(),
+            "weather": w.toJSON(),
             "calendar": [
                 "authorized": systemMonitors.calendarAuthorized,
                 "count": evs.count,
@@ -200,7 +361,7 @@ final class NotchWidgetEngine {
     func configure(_ args: [String: Any]) -> [String: Any] {
         if (args["open_accessibility_settings"] as? Bool) == true {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                NSWorkspace.shared.open(url)
             }
         }
         if (args["request_calendar"] as? Bool) == true {
@@ -210,6 +371,7 @@ final class NotchWidgetEngine {
         settings.apply(args)
         let updated = settings
         lock.unlock()
+        systemMonitors.setKeepAwake(updated.keepAwake)
         NotchWidgetSettingsStore.save(updated)
         pushState()
         return status()
@@ -218,8 +380,9 @@ final class NotchWidgetEngine {
     func mediaTool(_ args: [String: Any]) -> [String: Any] {
         let action = (args["action"] as? String) ?? "toggle"
         let pos = (args["position"] as? NSNumber)?.doubleValue
+        let speed = (args["speed"] as? NSNumber)?.doubleValue
         NotchWidgetSoundEngine.shared.performHaptic(currentSettings().haptics)
-        return mediaMonitor.control(action, position: pos)
+        return mediaMonitor.control(action, position: pos, speed: speed)
     }
 
     func hudTool(_ args: [String: Any]) -> [String: Any] {
@@ -236,22 +399,18 @@ final class NotchWidgetEngine {
         switch kind {
         case "brightness":
             let target = value ?? (hudMonitor.currentBrightness() + (delta ?? 0))
-            let h = hudMonitor.setBrightness(target)
-            return ["ok": true, "hud": h.toJSON()]
+            return ["ok": true, "hud": hudMonitor.setBrightness(target).toJSON()]
         case "keyboard":
             let target = value ?? (hudMonitor.currentKeyboardBrightness() + (delta ?? 0))
-            let h = hudMonitor.setKeyboardBrightness(target)
-            return ["ok": true, "hud": h.toJSON()]
+            return ["ok": true, "hud": hudMonitor.setKeyboardBrightness(target).toJSON()]
         default:
             if let muted, value == nil && delta == nil {
                 let cur = hudMonitor.currentVolume()
-                let h = hudMonitor.setVolume(cur.level, muted: muted)
-                return ["ok": true, "hud": h.toJSON()]
+                return ["ok": true, "hud": hudMonitor.setVolume(cur.level, muted: muted).toJSON()]
             }
             let cur = hudMonitor.currentVolume()
             let target = value ?? (cur.level + (delta ?? 0))
-            let h = hudMonitor.setVolume(target, muted: muted)
-            return ["ok": true, "hud": h.toJSON()]
+            return ["ok": true, "hud": hudMonitor.setVolume(target, muted: muted).toJSON()]
         }
     }
 
@@ -263,23 +422,26 @@ final class NotchWidgetEngine {
         let preset = (args["preset"] as? String) ?? ""
         switch preset {
         case "airpods":
-            showPeek(kind: "bluetooth", title: "AirPods Pro", subtitle: "Connected", icon: "airpodspro", colorHex: "#34D399", badgeText: "94%", batteryPercent: 94, chime: .bluetooth)
+            let video = NotchWidgetSettingsStore.assetPath("airpods-pro-2.mp4")
+            showPeek(kind: "bluetooth", title: "AirPods Pro", subtitle: "Connected", icon: "airpodspro", colorHex: "#8DEB92", badgeText: "94%", batteryPercent: 94, videoPath: video, chime: .bluetooth)
         case "charging":
             let b = systemMonitors.batterySnapshot()
-            showPeek(kind: "battery", title: "Charging", subtitle: "\(b.percentage)% · Power Adapter", icon: "bolt.fill", colorHex: "#34D399", badgeText: "\(b.percentage)%", batteryPercent: b.percentage, chime: .charging)
+            showPeek(kind: "battery", title: "Charging", subtitle: "\(b.percentage)% · Power Adapter", icon: "bolt.fill", colorHex: "#8DEB92", badgeText: "\(b.percentage)%", batteryPercent: b.percentage, chime: .charging)
         case "low_battery":
-            showPeek(kind: "battery", title: "Low Battery", subtitle: "15% remaining", icon: "battery.25", colorHex: "#F59E0B", badgeText: "15%", batteryPercent: 15, chime: .lowBattery)
+            showPeek(kind: "battery", title: "Low Battery", subtitle: "15% remaining", icon: "battery.25", colorHex: "#FA6375", badgeText: "15%", batteryPercent: 15, chime: .lowBattery)
         case "focus":
-            showPeek(kind: "focus", title: "Do Not Disturb", subtitle: "Focus enabled", icon: "moon.fill", colorHex: "#8B5CF6", badgeText: "On")
+            showPeek(kind: "focus", title: "Do Not Disturb", subtitle: "Focus enabled", icon: "moon.fill", colorHex: "#A855F7", badgeText: "On")
         case "lock":
-            showPeek(kind: "lock", title: "Unlocked", subtitle: "Welcome back", icon: "lock.open.fill", colorHex: "#38BDF8", chime: .unlock)
+            showPeek(kind: "lock", title: "Unlocked", subtitle: "Welcome back", icon: "lock.open.fill", colorHex: "#7DD3FC", isUnlocking: true, chime: .unlock)
         case "event":
             showPeek(kind: "calendar", title: "Design Sync", subtitle: "Starts in 5 min", icon: "calendar", colorHex: "#38BDF8", actionLabel: "Join", actionURL: "https://meet.google.com", chime: .event)
+        case "leave":
+            showPeek(kind: "leave", title: "Time to Leave", subtitle: "Design Studio · 14 min drive", icon: "car.fill", colorHex: "#F59E0B", badgeText: "14m", chime: .directions)
         default:
             let title = (args["title"] as? String) ?? "Friday Notch"
             let subtitle = (args["subtitle"] as? String) ?? ""
             let icon = (args["icon"] as? String) ?? "sparkles"
-            let color = (args["color"] as? String) ?? "#34D399"
+            let color = (args["color"] as? String) ?? "#2DD4BF"
             let badge = (args["badge"] as? String) ?? ""
             showPeek(kind: "custom", title: title, subtitle: subtitle, icon: icon, colorHex: color, badgeText: badge)
         }
@@ -295,10 +457,7 @@ final class NotchWidgetEngine {
             let group = DispatchGroup()
             var granted = false
             group.enter()
-            systemMonitors.requestCalendarAccess { ok in
-                granted = ok
-                group.leave()
-            }
+            systemMonitors.requestCalendarAccess { ok in granted = ok; group.leave() }
             _ = group.wait(timeout: .now() + 15)
             return ["ok": true, "authorized": granted, "events": systemMonitors.calendarSnapshot().map { $0.toJSON() }]
         }
@@ -310,17 +469,12 @@ final class NotchWidgetEngine {
             guard let ev = match, !ev.meetingURL.isEmpty, let url = URL(string: ev.meetingURL) else {
                 return ["error": "No upcoming event has a meeting link to join."]
             }
-            DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+            NSWorkspace.shared.open(url)
             return ["ok": true, "joined": ev.title, "url": ev.meetingURL]
         }
         systemMonitors.refreshCalendar(triggerPeek: false)
         let evs = systemMonitors.calendarSnapshot()
-        return [
-            "ok": true,
-            "authorized": systemMonitors.calendarAuthorized,
-            "count": evs.count,
-            "events": evs.map { $0.toJSON() },
-        ]
+        return ["ok": true, "authorized": systemMonitors.calendarAuthorized, "count": evs.count, "events": evs.map { $0.toJSON() }]
     }
 
     func setExpanded(_ open: Bool?, mode: String? = nil) -> [String: Any] {
@@ -338,164 +492,6 @@ final class NotchWidgetEngine {
         return ["ok": true, "expanded": nextOpen, "mode": s.expandedMode]
     }
 
-    func settingsReply() -> [String: Any] {
-        ["settings": settingsItems()]
-    }
-
-    func setSetting(key: String, value: Any?) -> [String: Any] {
-        let result: [String: Any]
-        switch key {
-        case "toggle_expand":
-            result = setExpanded(nil)
-        case "open_accessibility_settings":
-            result = configure(["open_accessibility_settings": true])
-        case "request_calendar":
-            result = configure(["request_calendar": true])
-        case "preview_volume":
-            result = hudTool(["kind": "volume", "value": 0.75, "preview": true])
-        case "preview_brightness":
-            result = hudTool(["kind": "brightness", "value": 0.68, "preview": true])
-        case "preview_airpods":
-            result = peekTool(["preset": "airpods"])
-        case "preview_charging":
-            result = peekTool(["preset": "charging"])
-        case "preview_event":
-            result = peekTool(["preset": "event"])
-        case "expanded_mode":
-            guard let mode = value as? String, ["duo", "nowPlaying", "calendar"].contains(mode) else {
-                return ["settings": settingsItems(), "error": "Expanded mode must be duo, nowPlaying, or calendar."]
-            }
-            result = configure(["expanded_mode": mode])
-        case "hud_progress_style":
-            guard let style = value as? String, ["stylized", "accent", "white", "decibel"].contains(style) else {
-                return ["settings": settingsItems(), "error": "HUD bar style must be stylized, accent, white, or decibel."]
-            }
-            result = configure(["hud_progress_style": style])
-        case "waveform_style":
-            guard let style = value as? String, ["artwork", "color", "mono", "gradient"].contains(style) else {
-                return ["settings": settingsItems(), "error": "Waveform style must be artwork, color, mono, or gradient."]
-            }
-            result = configure(["waveform_style": style])
-        case "enabled", "now_playing_enabled", "live_waveform", "hud_enabled", "calendar_enabled",
-             "battery_alerts", "bluetooth_alerts", "focus_enabled", "lock_alerts",
-             "swipe_gestures", "expand_on_hover":
-            guard let flag = value as? Bool else {
-                return ["settings": settingsItems(), "error": "\(key) must be a boolean."]
-            }
-            result = configure([key: flag])
-        default:
-            return ["settings": settingsItems(), "error": "Unknown setting '\(key)'."]
-        }
-        var reply: [String: Any] = ["settings": settingsItems()]
-        if let err = result["error"] as? String {
-            reply["error"] = err
-        }
-        return reply
-    }
-
-    private func settingsItems() -> [[String: Any]] {
-        lock.lock()
-        let s = settings
-        let m = media
-        let f = focus
-        let exp = expanded
-        lock.unlock()
-
-        let statusValue: String
-        if !s.enabled {
-            statusValue = "Paused"
-        } else {
-            var parts = ["Active in Notch"]
-            if m.active && !m.title.isEmpty {
-                parts.append(m.artist.isEmpty ? m.title : "\(m.title) · \(m.artist)")
-            }
-            if f.active {
-                parts.append(f.name.isEmpty ? "Focus" : f.name)
-            }
-            statusValue = parts.joined(separator: " · ")
-        }
-
-        var items: [[String: Any]] = [
-            ["key": "status", "label": "Status", "type": "status", "value": statusValue],
-            ["key": "enabled", "label": "Active", "type": "toggle", "value": s.enabled],
-            ["key": "toggle_expand", "label": exp ? "Collapse" : "Expand", "type": "button", "detail": "Toggle the notch view"],
-        ]
-
-        if !hudMonitor.hasAccessibilityPermission {
-            items.append([
-                "key": "open_accessibility_settings",
-                "label": "Open Settings",
-                "type": "button",
-                "detail": "Allow Accessibility to replace Volume & Brightness HUDs",
-            ])
-        }
-        if s.calendarEnabled && !systemMonitors.calendarAuthorized {
-            items.append([
-                "key": "request_calendar",
-                "label": "Allow",
-                "type": "button",
-                "detail": "Calendar access for upcoming meetings in the notch",
-            ])
-        }
-
-        items.append(contentsOf: [
-            [
-                "key": "expanded_mode",
-                "label": "Expanded",
-                "type": "choice",
-                "value": s.expandedMode,
-                "options": [
-                    ["value": "duo", "label": "Duo"],
-                    ["value": "nowPlaying", "label": "Music"],
-                    ["value": "calendar", "label": "Calendar"],
-                ],
-                "section": "Layout",
-            ],
-            [
-                "key": "hud_progress_style",
-                "label": "HUD Bar",
-                "type": "choice",
-                "value": s.hudProgressStyle,
-                "options": [
-                    ["value": "stylized", "label": "Stylized"],
-                    ["value": "accent", "label": "Accent"],
-                    ["value": "white", "label": "White"],
-                    ["value": "decibel", "label": "Decibel"],
-                ],
-                "section": "Layout",
-            ],
-            [
-                "key": "waveform_style",
-                "label": "Waveform",
-                "type": "choice",
-                "value": s.waveformStyle,
-                "options": [
-                    ["value": "artwork", "label": "Artwork"],
-                    ["value": "color", "label": "Mint"],
-                    ["value": "mono", "label": "Mono"],
-                    ["value": "gradient", "label": "Gradient"],
-                ],
-                "section": "Layout",
-            ],
-            ["key": "now_playing_enabled", "label": "Now Playing", "type": "toggle", "value": s.nowPlayingEnabled, "section": "Features"],
-            ["key": "live_waveform", "label": "Waveform", "type": "toggle", "value": s.liveWaveform, "section": "Features"],
-            ["key": "hud_enabled", "label": "HUDs", "type": "toggle", "value": s.hudEnabled, "section": "Features"],
-            ["key": "calendar_enabled", "label": "Calendar", "type": "toggle", "value": s.calendarEnabled, "section": "Features"],
-            ["key": "battery_alerts", "label": "Battery", "type": "toggle", "value": s.batteryAlerts, "section": "Alerts & Gestures"],
-            ["key": "bluetooth_alerts", "label": "AirPods", "type": "toggle", "value": s.bluetoothAlerts, "section": "Alerts & Gestures"],
-            ["key": "focus_enabled", "label": "Focus", "type": "toggle", "value": s.focusEnabled, "section": "Alerts & Gestures"],
-            ["key": "lock_alerts", "label": "Lock Chimes", "type": "toggle", "value": s.lockAlerts, "section": "Alerts & Gestures"],
-            ["key": "swipe_gestures", "label": "Swipe", "type": "toggle", "value": s.swipeGestures, "section": "Alerts & Gestures"],
-            ["key": "expand_on_hover", "label": "Hover Open", "type": "toggle", "value": s.expandOnHover, "section": "Alerts & Gestures"],
-            ["key": "preview_volume", "label": "Volume", "type": "button", "detail": "Preview Volume HUD", "section": "Preview"],
-            ["key": "preview_brightness", "label": "Brightness", "type": "button", "detail": "Preview Brightness HUD", "section": "Preview"],
-            ["key": "preview_airpods", "label": "AirPods", "type": "button", "detail": "Preview AirPods alert", "section": "Preview"],
-            ["key": "preview_charging", "label": "Charging", "type": "button", "detail": "Preview Charging alert", "section": "Preview"],
-            ["key": "preview_event", "label": "Event", "type": "button", "detail": "Preview Calendar peek", "section": "Preview"],
-        ])
-        return items
-    }
-
     private func currentSettings() -> NotchWidgetSettings {
         lock.lock(); defer { lock.unlock() }; return settings
     }
@@ -507,9 +503,10 @@ final class NotchWidgetEngine {
         let isExpanded = expanded
         lock.unlock()
         if trackChanged && s.enabled && s.nowPlayingEnabled && !isExpanded && snap.isPlaying {
+            let shownTitle = s.hideMediaTitleExtras ? snap.cleanTitle : snap.title
             showPeek(
                 kind: "media",
-                title: snap.title,
+                title: shownTitle,
                 subtitle: snap.artist.isEmpty ? snap.appName : snap.artist,
                 icon: "music.note",
                 colorHex: snap.artworkColorHex,
@@ -528,9 +525,7 @@ final class NotchWidgetEngine {
         hud = hudState
         hudClearWork?.cancel()
         let seq = hudState.sequence
-        let work = DispatchWorkItem { [weak self] in
-            self?.clearHUD(sequence: seq)
-        }
+        let work = DispatchWorkItem { [weak self] in self?.clearHUD(sequence: seq) }
         hudClearWork = work
         lock.unlock()
         pushQueue.asyncAfter(deadline: .now() + s.hudDuration, execute: work)
@@ -552,11 +547,11 @@ final class NotchWidgetEngine {
         lock.unlock()
         guard s.enabled && s.batteryAlerts else { pushState(); return }
         if !prev.isCharging && next.isCharging {
-            showPeek(kind: "battery", title: "Charging", subtitle: "\(next.percentage)% · Power Adapter", icon: "bolt.fill", colorHex: "#34D399", badgeText: "\(next.percentage)%", batteryPercent: next.percentage, chime: .charging)
-        } else if !prev.isLowPower && next.isLowPower {
-            showPeek(kind: "battery", title: "Low Power Mode", subtitle: "\(next.percentage)% remaining", icon: "battery.50", colorHex: "#F59E0B", badgeText: "On", batteryPercent: next.percentage, chime: .lowBattery)
+            showPeek(kind: "battery", title: "Charging", subtitle: "\(next.percentage)% · Power Adapter", icon: "bolt.fill", colorHex: "#8DEB92", badgeText: "\(next.percentage)%", batteryPercent: next.percentage, chime: .charging)
+        } else if s.notifyOnLowPowerMode && !prev.isLowPower && next.isLowPower {
+            showPeek(kind: "battery", title: "Low Power", subtitle: "\(next.percentage)% remaining", icon: "battery.50", colorHex: "#FCD34D", badgeText: "On", batteryPercent: next.percentage, chime: .lowPower)
         } else if systemMonitors.shouldWarnLowBattery(current: next, threshold: s.lowBatteryThreshold) {
-            showPeek(kind: "battery", title: "Low Battery", subtitle: "\(next.percentage)% remaining", icon: "battery.25", colorHex: "#EF4444", badgeText: "\(next.percentage)%", batteryPercent: next.percentage, chime: .lowBattery)
+            showPeek(kind: "battery", title: "Low Battery", subtitle: "\(next.percentage)% remaining", icon: "battery.25", colorHex: "#FA6375", badgeText: "\(next.percentage)%", batteryPercent: next.percentage, chime: .lowBattery)
         } else {
             pushState()
         }
@@ -569,33 +564,49 @@ final class NotchWidgetEngine {
         lock.unlock()
         guard s.enabled && s.focusEnabled else { pushState(); return }
         if next.active {
-            showPeek(kind: "focus", title: next.name, subtitle: "Focus On", icon: next.symbol, colorHex: next.colorHex, badgeText: "On")
+            let isSleep = next.id == "com.apple.sleep.sleep-mode"
+            showPeek(kind: "focus", title: next.name, subtitle: "Focus On", icon: next.symbol, colorHex: next.colorHex, badgeText: "On", chime: (isSleep && s.playSoundOnSleepFocus) ? .sleep : nil)
         } else {
             showPeek(kind: "focus", title: "Focus Off", subtitle: "Notifications resumed", icon: "moon", colorHex: "#94A3B8", badgeText: "Off")
         }
     }
 
-    private func handleBluetooth(name: String, icon: String, battery: Int?) {
+    private func handleBluetooth(name: String, icon: String, videoPath: String, battery: Int?) {
         let s = currentSettings()
         guard s.enabled && s.bluetoothAlerts else { return }
         let badge = battery.map { "\($0)%" } ?? "Connected"
-        showPeek(kind: "bluetooth", title: name, subtitle: "Audio Connected", icon: icon, colorHex: "#34D399", badgeText: badge, batteryPercent: battery, chime: .bluetooth)
+        showPeek(kind: "bluetooth", title: name, subtitle: "Audio Connected", icon: icon, colorHex: "#8DEB92", badgeText: badge, batteryPercent: battery, videoPath: s.bluetooth3DModels ? videoPath : "", chime: .bluetooth)
     }
 
-    private func handleLock(locked: Bool) {
+    private func handleLock(locked: Bool, saver: Bool) {
         let s = currentSettings()
-        guard s.enabled && s.lockAlerts else { return }
-        if locked {
-            NotchWidgetSoundEngine.shared.play(.lock, enabled: s.sounds && s.lockSounds)
+        lock.lock()
+        let wasLocked = isScreenLocked
+        isScreenLocked = locked
+        isScreenSaver = saver
+        lock.unlock()
+
+        if locked && !wasLocked {
+            if s.lockAlerts && s.lockSounds {
+                NotchWidgetSoundEngine.shared.play(.lock, enabled: s.sounds)
+            }
+            pushState()
+        } else if !locked && wasLocked {
+            if s.enabled && s.lockAlerts {
+                showPeek(kind: "lock", title: "Unlocked", subtitle: "Welcome back", icon: "lock.open.fill", colorHex: "#7DD3FC", isUnlocking: true, chime: s.lockSounds ? .unlock : nil)
+            } else {
+                pushState()
+            }
         } else {
-            showPeek(kind: "lock", title: "Unlocked", subtitle: "Welcome back", icon: "lock.open.fill", colorHex: "#38BDF8", chime: s.lockSounds ? .unlock : nil)
+            pushState()
         }
     }
 
-    private func handleCalendar(_ list: [NotchWidgetCalendarEvent], peekEvent: NotchWidgetCalendarEvent?) {
+    private func handleCalendar(_ list: [NotchWidgetCalendarEvent], indicators: [String: [String]], peekEvent: NotchWidgetCalendarEvent?) {
         let s = currentSettings()
         lock.lock()
         events = list
+        monthIndicators = indicators
         lock.unlock()
         if let ev = peekEvent, s.enabled && s.calendarEnabled {
             let mins = max(0, Int(((ev.startTime - Date().timeIntervalSince1970) / 60.0).rounded()))
@@ -608,11 +619,27 @@ final class NotchWidgetEngine {
                 colorHex: ev.colorHex,
                 actionLabel: ev.meetingURL.isEmpty ? "" : (ev.meetingLabel.isEmpty ? "Join" : ev.meetingLabel),
                 actionURL: ev.meetingURL,
-                chime: .event
+                chime: s.playSoundOnCalendarEvent ? .event : nil
             )
         } else {
             pushState()
         }
+    }
+
+    private func handleTimeToLeave(_ ev: NotchWidgetCalendarEvent, travelMinutes: Int) {
+        let s = currentSettings()
+        guard s.enabled && s.calendarEnabled && s.notifyWhenTimeToLeave else { return }
+        let modeWord = s.transportType == "walk" ? "walk" : (s.transportType == "transit" ? "transit" : "drive")
+        let icon = s.transportType == "walk" ? "figure.walk" : (s.transportType == "transit" ? "tram.fill" : "car.fill")
+        showPeek(
+            kind: "leave",
+            title: "Time to Leave · \(ev.title)",
+            subtitle: "\(travelMinutes) min \(modeWord) to \(ev.location)",
+            icon: icon,
+            colorHex: "#FCD34D",
+            badgeText: "\(travelMinutes)m",
+            chime: s.playSoundOnTimeToLeave ? .directions : nil
+        )
     }
 
     private func showPeek(
@@ -623,6 +650,8 @@ final class NotchWidgetEngine {
         colorHex: String,
         badgeText: String = "",
         batteryPercent: Int? = nil,
+        videoPath: String = "",
+        isUnlocking: Bool = false,
         actionLabel: String = "",
         actionURL: String = "",
         chime: NotchWidgetChime? = nil
@@ -644,15 +673,15 @@ final class NotchWidgetEngine {
             colorHex: colorHex,
             badgeText: badgeText,
             batteryPercent: batteryPercent,
+            videoPath: videoPath,
+            isUnlocking: isUnlocking,
             actionLabel: actionLabel,
             actionURL: actionURL,
             sequence: seq,
             expiresAt: Date().timeIntervalSince1970 + s.peekDuration
         )
         peekClearWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.clearPeek(sequence: seq)
-        }
+        let work = DispatchWorkItem { [weak self] in self?.clearPeek(sequence: seq) }
         peekClearWork = work
         lock.unlock()
         pushQueue.asyncAfter(deadline: .now() + s.peekDuration, execute: work)
@@ -661,10 +690,7 @@ final class NotchWidgetEngine {
 
     private func clearPeek(sequence: Int? = nil) {
         lock.lock()
-        if let sequence, peek.sequence != sequence {
-            lock.unlock()
-            return
-        }
+        if let sequence, peek.sequence != sequence { lock.unlock(); return }
         peek.active = false
         peekClearWork?.cancel()
         peekClearWork = nil
@@ -678,35 +704,23 @@ final class NotchWidgetEngine {
             self.lock.lock()
             let activeLease = self.lease
             guard self.started, !activeLease.isEmpty else { self.lock.unlock(); return }
-            let payload: [String: Any] = [
-                "op": "notch",
-                "lease": activeLease,
-                "state": [
-                    "enabled": self.settings.enabled,
-                    "expanded": self.expanded,
-                    "expanded_mode": self.settings.expandedMode,
-                    "expand_on_hover": self.settings.expandOnHover,
-                    "swipe_gestures": self.settings.swipeGestures,
-                    "haptics": self.settings.haptics,
-                    "now_playing_enabled": self.settings.nowPlayingEnabled,
-                    "live_waveform": self.settings.liveWaveform,
-                    "waveform_style": self.settings.waveformStyle,
-                    "hud_enabled": self.settings.hudEnabled,
-                    "hud_progress_style": self.settings.hudProgressStyle,
-                    "hud_show_percentage": self.settings.hudShowPercentage,
-                    "focus_enabled": self.settings.focusEnabled,
-                    "focus_replaces_waveform": self.settings.focusReplacesWaveform,
-                    "calendar_enabled": self.settings.calendarEnabled,
-                    "calendar_authorized": self.systemMonitors.calendarAuthorized,
-                    "hide_in_fullscreen": self.settings.hideInFullscreen,
-                    "media": self.media.toJSON(),
-                    "hud": self.hud.toJSON(),
-                    "peek": self.peek.toJSON(),
-                    "battery": self.battery.toJSON(),
-                    "focus": self.focus.toJSON(),
-                    "events": self.events.map { $0.toJSON() },
-                ],
-            ]
+            var stateDict = self.settings.toJSON()
+            stateDict["expanded"] = self.expanded
+            stateDict["calendar_authorized"] = self.systemMonitors.calendarAuthorized
+            stateDict["is_screen_locked"] = self.isScreenLocked
+            stateDict["is_screen_saver"] = self.isScreenSaver
+            stateDict["is_gaming"] = self.isGaming
+            stateDict["is_mission_control"] = self.isMissionControl
+            stateDict["current_volume"] = self.hudMonitor.currentVolume().level
+            stateDict["media"] = self.media.toJSON()
+            stateDict["hud"] = self.hud.toJSON()
+            stateDict["peek"] = self.peek.toJSON()
+            stateDict["battery"] = self.battery.toJSON()
+            stateDict["focus"] = self.focus.toJSON()
+            stateDict["weather"] = self.weather.toJSON()
+            stateDict["events"] = self.events.map { $0.toJSON() }
+            stateDict["month_indicators"] = self.monthIndicators
+            let payload: [String: Any] = ["op": "notch", "lease": activeLease, "state": stateDict]
             self.lock.unlock()
             _ = self.callHost(payload)
         }

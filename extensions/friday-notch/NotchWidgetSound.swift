@@ -7,9 +7,31 @@ enum NotchWidgetChime: String {
     case lock
     case charging
     case lowBattery
+    case lowPower
     case bluetooth
     case event
-    case hudTick
+    case directions
+    case hourly
+    case sleep
+    case volumeTick
+    case haptic
+
+    var assetFilename: String {
+        switch self {
+        case .unlock: return "unlock.caf"
+        case .lock: return "lock.caf"
+        case .charging: return "chime.caf"
+        case .lowBattery: return "low-battery.caf"
+        case .lowPower: return "low-power.caf"
+        case .bluetooth: return "alt-jingle.m4a"
+        case .event: return "event.caf"
+        case .directions: return "directions.caf"
+        case .hourly: return "chime.caf"
+        case .sleep: return "sleep.caf"
+        case .volumeTick: return "volume.caf"
+        case .haptic: return "haptic.caf"
+        }
+    }
 }
 
 final class NotchWidgetSoundEngine {
@@ -18,6 +40,7 @@ final class NotchWidgetSoundEngine {
     private let lock = NSLock()
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
+    private var filePlayers: [AVAudioPlayer] = []
     private let sampleRate: Double = 44_100
     private var cache: [NotchWidgetChime: AVAudioPCMBuffer] = [:]
 
@@ -30,8 +53,29 @@ final class NotchWidgetSoundEngine {
         }
     }
 
-    func play(_ chime: NotchWidgetChime, enabled: Bool) {
+    func play(_ chime: NotchWidgetChime, enabled: Bool, volume: Float = 0.72) {
         guard enabled else { return }
+        let localPath = NotchWidgetSettingsStore.assetPath(chime.assetFilename)
+        if !localPath.isEmpty {
+            playLocalFile(url: URL(fileURLWithPath: localPath), volume: volume)
+            return
+        }
+        playSynthesized(chime)
+    }
+
+    private func playLocalFile(url: URL, volume: Float) {
+        lock.lock()
+        filePlayers.removeAll { !$0.isPlaying }
+        if let p = try? AVAudioPlayer(contentsOf: url) {
+            p.volume = volume
+            p.prepareToPlay()
+            p.play()
+            filePlayers.append(p)
+        }
+        lock.unlock()
+    }
+
+    private func playSynthesized(_ chime: NotchWidgetChime) {
         lock.lock()
         defer { lock.unlock() }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
@@ -61,6 +105,8 @@ final class NotchWidgetSoundEngine {
     func stop() {
         lock.lock()
         defer { lock.unlock() }
+        for p in filePlayers { p.stop() }
+        filePlayers.removeAll()
         player?.stop()
         engine?.stop()
         player = nil
@@ -75,16 +121,18 @@ final class NotchWidgetSoundEngine {
             notes = [(880, 0.0, 0.08, 0.55), (1318.5, 0.045, 0.12, 0.45)]
         case .lock:
             notes = [(740, 0.0, 0.07, 0.48), (523.25, 0.04, 0.11, 0.42)]
-        case .charging:
+        case .charging, .hourly:
             notes = [(587.33, 0.0, 0.10, 0.50), (880, 0.07, 0.16, 0.52), (1174.66, 0.14, 0.20, 0.35)]
-        case .lowBattery:
+        case .lowBattery, .lowPower:
             notes = [(440, 0.0, 0.12, 0.55), (349.23, 0.15, 0.18, 0.50)]
         case .bluetooth:
             notes = [(659.25, 0.0, 0.09, 0.48), (987.77, 0.065, 0.15, 0.50)]
-        case .event:
+        case .event, .directions:
             notes = [(783.99, 0.0, 0.10, 0.44), (1046.5, 0.08, 0.16, 0.46), (1318.5, 0.16, 0.22, 0.32)]
-        case .hudTick:
-            notes = [(1120, 0.0, 0.025, 0.24)]
+        case .sleep:
+            notes = [(523.25, 0.0, 0.18, 0.35), (392.0, 0.12, 0.26, 0.30)]
+        case .volumeTick, .haptic:
+            notes = [(1180, 0.0, 0.022, 0.28)]
         }
         let totalSec = (notes.map { $0.start + $0.dur }.max() ?? 0.12) + 0.02
         let frameCount = AVAudioFrameCount(totalSec * sampleRate)

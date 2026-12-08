@@ -11,6 +11,8 @@ struct NotchWidgetHUDState: Equatable {
     var muted: Bool = false
     var label: String = "Volume"
     var icon: String = "speaker.wave.2.fill"
+    var edgeDirection: Int = 0
+    var edgeStretch: Double = 0
     var sequence: Int = 0
     var expiresAt: Double = 0
 
@@ -22,6 +24,8 @@ struct NotchWidgetHUDState: Equatable {
             "muted": muted,
             "label": label,
             "icon": icon,
+            "edge_direction": edgeDirection,
+            "edge_stretch": edgeStretch,
             "sequence": sequence,
             "expires_at": expiresAt,
         ]
@@ -35,11 +39,11 @@ final class HUDMonitor {
     private var tapThread: Thread?
     private var tapRunLoop: CFRunLoop?
     private var onHUD: ((NotchWidgetHUDState) -> Void)?
-    private var isEnabled: () -> Bool = { true }
-    private var durationProvider: () -> Double = { 1.6 }
+    private var settingsProvider: () -> NotchWidgetSettings = { NotchWidgetSettings() }
     private var sequence: Int = 0
     private var listenedDeviceID: AudioDeviceID = kAudioObjectUnknown
     private var ignoreAudioEventsUntil: Double = 0
+    private var edgeStretchWork: DispatchWorkItem?
 
     private typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias DSSetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
@@ -66,13 +70,11 @@ final class HUDMonitor {
     }
 
     func start(
-        isEnabled: @escaping () -> Bool,
-        durationProvider: @escaping () -> Double,
+        settingsProvider: @escaping () -> NotchWidgetSettings,
         onHUD: @escaping (NotchWidgetHUDState) -> Void
     ) {
         lock.lock()
-        self.isEnabled = isEnabled
-        self.durationProvider = durationProvider
+        self.settingsProvider = settingsProvider
         self.onHUD = onHUD
         lock.unlock()
 
@@ -84,6 +86,8 @@ final class HUDMonitor {
 
     func stop() {
         removeAudioListeners()
+        edgeStretchWork?.cancel()
+        edgeStretchWork = nil
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
@@ -109,7 +113,7 @@ final class HUDMonitor {
         return (readVolume(dev), readMute(dev))
     }
 
-    func setVolume(_ target: Double, muted: Bool? = nil, emitHUD: Bool = true) -> NotchWidgetHUDState {
+    func setVolume(_ target: Double, muted: Bool? = nil, emitHUD: Bool = true, edgeDirection: Int = 0) -> NotchWidgetHUDState {
         let dev = defaultOutputDevice()
         let clamped = min(1.0, max(0.0, target))
         ignoreAudioEventsUntil = ProcessInfo.processInfo.systemUptime + 0.35
@@ -121,8 +125,13 @@ final class HUDMonitor {
             }
             writeVolume(dev, level: clamped)
         }
+        let s = settingsProvider()
+        if emitHUD && s.volumeFeedbackSound && s.sounds && !(muted ?? false) {
+            NotchWidgetSoundEngine.shared.play(.volumeTick, enabled: true, volume: 0.36)
+        }
         let isMuted = muted ?? (dev != kAudioObjectUnknown ? readMute(dev) : false)
-        let state = makeHUD(kind: "volume", value: isMuted ? 0 : clamped, muted: isMuted)
+        let stretch = (s.hudEdgeStretch && edgeDirection != 0) ? 1.0 : 0.0
+        let state = makeHUD(kind: "volume", value: isMuted ? 0 : clamped, muted: isMuted, edgeDirection: edgeDirection, edgeStretch: stretch)
         if emitHUD { emit(state) }
         return state
     }
@@ -148,7 +157,7 @@ final class HUDMonitor {
         return 0.7
     }
 
-    func setBrightness(_ target: Double, emitHUD: Bool = true) -> NotchWidgetHUDState {
+    func setBrightness(_ target: Double, emitHUD: Bool = true, edgeDirection: Int = 0) -> NotchWidgetHUDState {
         let clamped = min(1.0, max(0.0, target))
         let display = CGMainDisplayID()
         if let fn = fnSetBrightnessSmooth {
@@ -156,7 +165,9 @@ final class HUDMonitor {
         } else if let fn = fnSetBrightness {
             _ = fn(display, Float(clamped))
         }
-        let state = makeHUD(kind: "brightness", value: clamped, muted: false)
+        let s = settingsProvider()
+        let stretch = (s.hudEdgeStretch && edgeDirection != 0) ? 1.0 : 0.0
+        let state = makeHUD(kind: "brightness", value: clamped, muted: false, edgeDirection: edgeDirection, edgeStretch: stretch)
         if emitHUD { emit(state) }
         return state
     }
@@ -170,7 +181,7 @@ final class HUDMonitor {
         return min(1.0, max(0.0, Double(fn(client, sel, 1))))
     }
 
-    func setKeyboardBrightness(_ target: Double, emitHUD: Bool = true) -> NotchWidgetHUDState {
+    func setKeyboardBrightness(_ target: Double, emitHUD: Bool = true, edgeDirection: Int = 0) -> NotchWidgetHUDState {
         let clamped = min(1.0, max(0.0, target))
         if let client = kbClient {
             let sel = NSSelectorFromString("setBrightness:forKeyboard:")
@@ -180,7 +191,9 @@ final class HUDMonitor {
                 _ = fn(client, sel, Float(clamped), 1)
             }
         }
-        let state = makeHUD(kind: "keyboard", value: clamped, muted: clamped <= 0.001)
+        let s = settingsProvider()
+        let stretch = (s.hudEdgeStretch && edgeDirection != 0) ? 1.0 : 0.0
+        let state = makeHUD(kind: "keyboard", value: clamped, muted: clamped <= 0.001, edgeDirection: edgeDirection, edgeStretch: stretch)
         if emitHUD { emit(state) }
         return state
     }
@@ -197,11 +210,17 @@ final class HUDMonitor {
         return state
     }
 
-    private func makeHUD(kind: String, value: Double, muted: Bool) -> NotchWidgetHUDState {
+    private func makeHUD(
+        kind: String,
+        value: Double,
+        muted: Bool,
+        edgeDirection: Int = 0,
+        edgeStretch: Double = 0
+    ) -> NotchWidgetHUDState {
         lock.lock()
         sequence += 1
         let seq = sequence
-        let dur = durationProvider()
+        let dur = settingsProvider().hudDuration
         lock.unlock()
 
         let icon: String
@@ -232,6 +251,8 @@ final class HUDMonitor {
             muted: muted,
             label: label,
             icon: icon,
+            edgeDirection: edgeDirection,
+            edgeStretch: edgeStretch,
             sequence: seq,
             expiresAt: Date().timeIntervalSince1970 + dur
         )
@@ -242,6 +263,21 @@ final class HUDMonitor {
         let cb = onHUD
         lock.unlock()
         cb?(state)
+
+        if state.edgeStretch > 0.01 {
+            edgeStretchWork?.cancel()
+            var settled = state
+            settled.edgeDirection = 0
+            settled.edgeStretch = 0
+            let work = DispatchWorkItem { [weak self] in
+                self?.lock.lock()
+                let callback = self?.onHUD
+                self?.lock.unlock()
+                callback?(settled)
+            }
+            edgeStretchWork = work
+            DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.16, execute: work)
+        }
     }
 
     private func installEventTap() {
@@ -288,7 +324,8 @@ final class HUDMonitor {
     }
 
     private func handleSystemEvent(_ cgEvent: CGEvent) -> Bool {
-        guard isEnabled() else { return false }
+        let s = settingsProvider()
+        guard s.enabled && s.hudEnabled else { return false }
         guard let nsEvent = NSEvent(cgEvent: cgEvent), nsEvent.subtype.rawValue == 8 else { return false }
         let data1 = nsEvent.data1
         let keyCode = Int32((data1 & 0xFFFF0000) >> 16)
@@ -303,31 +340,37 @@ final class HUDMonitor {
         switch code {
         case .soundUp:
             let cur = currentVolume()
-            _ = setVolume(cur.level + step, muted: false)
+            let atEdge = !cur.muted && cur.level >= 0.99
+            _ = setVolume(cur.level + step, muted: false, edgeDirection: atEdge ? 1 : 0)
             return true
         case .soundDown:
             let cur = currentVolume()
+            let atEdge = cur.muted || cur.level <= 0.01
             let next = max(0, cur.level - step)
-            _ = setVolume(next, muted: next <= 0.001)
+            _ = setVolume(next, muted: next <= 0.001, edgeDirection: atEdge ? -1 : 0)
             return true
         case .mute:
             _ = toggleMute()
             return true
         case .brightnessUp:
             guard canChangeBrightness() else { return false }
-            _ = setBrightness(currentBrightness() + step)
+            let cur = currentBrightness()
+            _ = setBrightness(cur + step, edgeDirection: cur >= 0.99 ? 1 : 0)
             return true
         case .brightnessDown:
             guard canChangeBrightness() else { return false }
-            _ = setBrightness(currentBrightness() - step)
+            let cur = currentBrightness()
+            _ = setBrightness(cur - step, edgeDirection: cur <= 0.01 ? -1 : 0)
             return true
         case .illuminationUp:
             guard kbClient != nil else { return false }
-            _ = setKeyboardBrightness(currentKeyboardBrightness() + step)
+            let cur = currentKeyboardBrightness()
+            _ = setKeyboardBrightness(cur + step, edgeDirection: cur >= 0.99 ? 1 : 0)
             return true
         case .illuminationDown:
             guard kbClient != nil else { return false }
-            _ = setKeyboardBrightness(currentKeyboardBrightness() - step)
+            let cur = currentKeyboardBrightness()
+            _ = setKeyboardBrightness(cur - step, edgeDirection: cur <= 0.01 ? -1 : 0)
             return true
         case .illuminationToggle:
             guard kbClient != nil else { return false }
@@ -338,9 +381,7 @@ final class HUDMonitor {
     }
 
     private func canChangeBrightness() -> Bool {
-        if let fn = fnCanChangeBrightness {
-            return fn(CGMainDisplayID())
-        }
+        if let fn = fnCanChangeBrightness { return fn(CGMainDisplayID()) }
         return fnSetBrightness != nil || fnSetBrightnessSmooth != nil
     }
 
@@ -484,7 +525,8 @@ final class HUDMonitor {
     }
 
     private func handleExternalVolumeChange() {
-        guard isEnabled() else { return }
+        let s = settingsProvider()
+        guard s.enabled && s.hudEnabled else { return }
         guard ProcessInfo.processInfo.systemUptime >= ignoreAudioEventsUntil else { return }
         let cur = currentVolume()
         emit(makeHUD(kind: "volume", value: cur.muted ? 0 : cur.level, muted: cur.muted))
