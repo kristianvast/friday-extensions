@@ -147,6 +147,11 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         reply = ClipRingController.shared.unload()
     case "stop":
         reply = ClipRingController.shared.stop()
+    case "settings":
+        reply = ClipRingController.shared.settingsReply()
+    case "set":
+        let key = input["key"] as? String ?? ""
+        reply = ClipRingController.shared.setSetting(key: key, value: input["value"])
     case "call":
         switch input["tool"] as? String {
         case "clip_ring_status":
@@ -165,7 +170,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
             reply = ["error": "Unknown clip-ring tool '\(input["tool"] as? String ?? "")'."]
         }
     default:
-        reply = ["error": "Unknown op"]
+        reply = [:]
     }
 
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)

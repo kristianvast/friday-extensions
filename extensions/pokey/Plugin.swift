@@ -12,6 +12,11 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         reply = ["tools": []]
     case "load":
         reply = PokeyEngine.shared.load()
+    case "settings":
+        reply = PokeyEngine.shared.settingsReply()
+    case "set":
+        let key = input["key"] as? String ?? ""
+        reply = PokeyEngine.shared.setSetting(key: key, value: input["value"])
     case "event":
         let name = input["name"] as? String ?? ""
         let payload = input["payload"] as? JSON ?? [:]
@@ -34,7 +39,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         PokeyEngine.shared.unload()
         reply = [:]
     default:
-        reply = ["error": "Unknown op."]
+        reply = [:]
     }
 
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)

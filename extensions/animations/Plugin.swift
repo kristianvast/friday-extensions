@@ -38,14 +38,18 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
                 "parameters": ["type": "object", "properties": ["request": ["type": "string", "description": "What to animate and explain, in the user's words"]], "required": ["request"]],
             ]],
         ]
-    case "call" where input["tool"] as? String == "animations_animate":
-        let text = (input["arguments"] as? JSON)?["request"] as? String ?? ""
-        reply = Animations.shared.run(text.trimmingCharacters(in: .whitespacesAndNewlines), spoken: input["spoken"] as? Bool == true)
+    case "call":
+        if input["tool"] as? String == "animations_animate" {
+            let text = (input["arguments"] as? JSON)?["request"] as? String ?? ""
+            reply = Animations.shared.run(text.trimmingCharacters(in: .whitespacesAndNewlines), spoken: input["spoken"] as? Bool == true)
+        } else {
+            reply = ["error": "Unknown Animations tool."]
+        }
     case "stop":
         Animations.shared.stop()
         reply = [:]
     default:
-        reply = ["error": "Unknown Animations request."]
+        reply = [:]
     }
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
     return strdup(String(decoding: data, as: UTF8.self))

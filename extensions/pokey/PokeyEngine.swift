@@ -125,8 +125,16 @@ final class PokeyEngine: @unchecked Sendable {
             forced = parsed
         }
         let count = max(1, min(6, (args["count"] as? NSNumber)?.intValue ?? 1))
-        let x = (args["x"] as? NSNumber)?.doubleValue ?? Double(NSEvent.mouseLocation.x)
-        let y = (args["y"] as? NSNumber)?.doubleValue ?? Double(NSEvent.mouseLocation.y)
+        let mousePos: NSPoint
+        if args["x"] != nil && args["y"] != nil {
+            mousePos = .zero
+        } else if hasLiveAppKit {
+            mousePos = Thread.isMainThread ? NSEvent.mouseLocation : DispatchQueue.main.sync { NSEvent.mouseLocation }
+        } else {
+            mousePos = .zero
+        }
+        let x = (args["x"] as? NSNumber)?.doubleValue ?? Double(mousePos.x)
+        let y = (args["y"] as? NSNumber)?.doubleValue ?? Double(mousePos.y)
 
         let result = lock.withLock { () -> (TapLevel, PokeyConfig, Int) in
             if !enabled { enabled = true }
@@ -143,6 +151,122 @@ final class PokeyEngine: @unchecked Sendable {
         syncUI()
         sound.play(preset: result.1.sound, customPath: result.1.customSoundPath, level: result.0, volume: result.1.volume, muted: result.1.muted)
         return ["ok": true, "level": result.0.rawValue, "streak": result.2, "count": count, "style": result.1.style.rawValue, "x": x, "y": y]
+    }
+
+    func settingsReply() -> JSON {
+        ["settings": settingsItems()]
+    }
+
+    func setSetting(key: String, value: Any?) -> JSON {
+        let result: JSON
+        switch key {
+        case "enabled":
+            guard let flag = value as? Bool else {
+                return ["settings": settingsItems(), "error": "Active must be a boolean."]
+            }
+            result = toggle(enabled: flag, presentationMode: nil)
+        case "presentation_mode":
+            guard let flag = value as? Bool else {
+                return ["settings": settingsItems(), "error": "Presentation mode must be a boolean."]
+            }
+            result = toggle(enabled: nil, presentationMode: flag)
+        case "poke":
+            result = poke(["count": 2])
+        case "style":
+            guard let style = value as? String else {
+                return ["settings": settingsItems(), "error": "Style must be a string."]
+            }
+            result = configure(["style": style])
+        case "color":
+            guard let color = value as? String else {
+                return ["settings": settingsItems(), "error": "Color must be a string."]
+            }
+            result = configure(["color": color])
+        case "mood":
+            guard let num = (value as? NSNumber)?.doubleValue else {
+                return ["settings": settingsItems(), "error": "Mood must be a number."]
+            }
+            result = configure(["mood": num / 100.0])
+        case "size":
+            guard let num = (value as? NSNumber)?.doubleValue else {
+                return ["settings": settingsItems(), "error": "Size must be a number."]
+            }
+            result = configure(["size": num])
+        case "sound":
+            guard let soundName = value as? String else {
+                return ["settings": settingsItems(), "error": "Sound must be a string."]
+            }
+            result = configure(["sound": soundName, "muted": soundName == "none"])
+        case "volume":
+            guard let num = (value as? NSNumber)?.doubleValue else {
+                return ["settings": settingsItems(), "error": "Volume must be a number."]
+            }
+            result = configure(["volume": num / 100.0])
+        case "flashes":
+            guard let flag = value as? Bool else {
+                return ["settings": settingsItems(), "error": "Flashes must be a boolean."]
+            }
+            result = configure(["flashes": flag])
+        default:
+            return ["settings": settingsItems(), "error": "Unknown setting '\(key)'."]
+        }
+        var reply: JSON = ["settings": settingsItems()]
+        if let err = result["error"] as? String {
+            reply["error"] = err
+        }
+        return reply
+    }
+
+    private func settingsItems() -> [JSON] {
+        let (isEnabled, isPres, cfg) = lock.withLock { (enabled, presentationMode, config) }
+        let statusText: String
+        if !isEnabled {
+            statusText = "Standby · \(cfg.toggleHotkey)"
+        } else if isPres {
+            statusText = "Presentation Mode · \(cfg.presentationHotkey)"
+        } else {
+            statusText = "Active · \(cfg.toggleHotkey)"
+        }
+        let styleOptions: [JSON] = [
+            ["value": "hand", "label": "Tiny Hand"],
+            ["value": "paw", "label": "Cat Paw"],
+            ["value": "middle", "label": "Middle Child"],
+            ["value": "arrow", "label": "Arrow"],
+            ["value": "friday", "label": "Friday"],
+        ]
+        let colorPresets: [(String, String)] = [
+            ("#F7C6A3", "Peach"), ("#E8B088", "Warm"), ("#C98D63", "Tan"), ("#8E5A3C", "Brown"),
+            ("#593524", "Espresso"), ("#34D399", "Mint"), ("#F9A8D4", "Pink"), ("#F8FAFC", "White"),
+            ("#1E293B", "Black"), ("#FACC15", "Gold"),
+        ]
+        var colorOptions: [JSON] = colorPresets.map { ["value": $0.0, "label": $0.1] }
+        let matchedColor = colorPresets.first { $0.0.caseInsensitiveCompare(cfg.colorHex) == .orderedSame }?.0
+        if matchedColor == nil {
+            colorOptions.append(["value": cfg.colorHex, "label": cfg.colorHex])
+        }
+        let soundOptions: [JSON] = [
+            ["value": "knock", "label": "Knock"],
+            ["value": "tap", "label": "Tap"],
+            ["value": "pop", "label": "Pop"],
+            ["value": "slap", "label": "Slap"],
+            ["value": "boop", "label": "Boop"],
+            ["value": "none", "label": "Off"],
+        ]
+        let soundValue = cfg.muted ? "none" : cfg.sound.rawValue
+
+        return [
+            ["key": "status", "label": "Status", "type": "status", "value": statusText],
+            ["key": "enabled", "label": "Active", "type": "toggle", "value": isEnabled, "detail": "Shortcut: \(cfg.toggleHotkey)"],
+            ["key": "poke", "label": "Poke", "type": "button", "detail": "Trigger a test poke"],
+            ["key": "style", "label": "Style", "type": "choice", "value": cfg.style.rawValue, "options": styleOptions, "section": "Pointer"],
+            ["key": "color", "label": "Color", "type": "choice", "value": matchedColor ?? cfg.colorHex, "options": colorOptions, "section": "Pointer"],
+            ["key": "mood", "label": "Mood", "type": "slider", "value": Int((cfg.mood * 100).rounded()), "min": 0, "max": 100, "step": 5, "unit": "%", "section": "Pointer"],
+            ["key": "size", "label": "Size", "type": "slider", "value": (cfg.size * 10).rounded() / 10, "min": 0.5, "max": 2.5, "step": 0.1, "unit": "×", "section": "Pointer"],
+            ["key": "sound", "label": "Sound", "type": "choice", "value": soundValue, "options": soundOptions, "section": "Sound & Effects"],
+            ["key": "volume", "label": "Volume", "type": "slider", "value": Int((cfg.volume * 100).rounded()), "min": 0, "max": 100, "step": 5, "unit": "%", "section": "Sound & Effects"],
+            ["key": "flashes", "label": "Flashes", "type": "toggle", "value": cfg.flashesEnabled, "section": "Sound & Effects"],
+            ["key": "presentation_mode", "label": "Presentation mode", "type": "toggle", "value": isPres, "detail": "Shortcut: \(cfg.presentationHotkey)", "section": "Sound & Effects"],
+        ]
     }
 
     func unload() {

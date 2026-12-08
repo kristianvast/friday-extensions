@@ -587,7 +587,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         DaypadEngine.shared.unload()
         reply = [:]
     default:
-        reply = ["error": "Unknown op."]
+        reply = [:]
     }
 
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)

@@ -45,7 +45,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
     case "turn":
         reply = Cloud.turn(input["arguments"] as? [String] ?? [], folder: input["folder"] as? String ?? "")
     default:
-        reply = ["error": "unknown op"]
+        reply = [:]
     }
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)
     return strdup(String(decoding: data, as: UTF8.self))

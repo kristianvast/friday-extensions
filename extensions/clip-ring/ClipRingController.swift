@@ -423,12 +423,13 @@ final class ClipRingController: @unchecked Sendable {
         if let v = args["excluded_apps"] as? [String] { settings.excludedBundleIDs = v }
         if let v = args["paste_blocked_apps"] as? [String] { settings.pasteBlockedBundleIDs = v }
         let updated = settings
+        let isLoaded = loaded
         storage.saveSettings(updated)
         trimRingLocked()
         lock.unlock()
 
-        syncScreenshotWatcher(enabled: updated.enabled && updated.screenshotCapture)
-        if !isHeadless {
+        syncScreenshotWatcher(enabled: isLoaded && updated.enabled && updated.screenshotCapture)
+        if !isHeadless && isLoaded {
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     if updated.enabled {
@@ -441,6 +442,126 @@ final class ClipRingController: @unchecked Sendable {
         }
         syncUI()
         return status()
+    }
+
+    func settingsReply() -> JSON {
+        ["settings": settingsItems()]
+    }
+
+    func setSetting(key: String, value: Any?) -> JSON {
+        let result: JSON
+        switch key {
+        case "open_ring":
+            result = manageTool(["action": "open_ring", "pinned": true])
+        case "clear_history":
+            result = manageTool(["action": "clear_history", "keep_pinned": true])
+        case "open_accessibility_settings":
+            result = configureTool(["open_accessibility_settings": true])
+        case "active_collection":
+            guard let name = value as? String else {
+                return ["settings": settingsItems(), "error": "Active collection must be a string."]
+            }
+            if name == "All" {
+                result = manageTool(["action": "switch_collection", "number": 1])
+            } else {
+                result = manageTool(["action": "switch_collection", "name": name])
+            }
+        case "new_collection":
+            guard let raw = value as? String else {
+                return ["settings": settingsItems(), "error": "Collection name must be a string."]
+            }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return ["settings": settingsItems()]
+            }
+            result = manageTool(["action": "create_collection", "name": trimmed])
+        case "open_delay_ms":
+            guard let num = (value as? NSNumber)?.intValue else {
+                return ["settings": settingsItems(), "error": "Delay must be a number."]
+            }
+            result = configureTool(["open_delay_ms": num])
+        case "enabled", "interaction_sounds", "show_hints", "screenshot_capture",
+             "paste_plain_default", "ai_details_enabled", "reference_app_affinity":
+            guard let flag = value as? Bool else {
+                return ["settings": settingsItems(), "error": "\(key) must be a boolean."]
+            }
+            result = configureTool([key: flag])
+        default:
+            return ["settings": settingsItems(), "error": "Unknown setting '\(key)'."]
+        }
+        var reply: JSON = ["settings": settingsItems()]
+        if let err = result["error"] as? String {
+            reply["error"] = err
+        }
+        return reply
+    }
+
+    private func settingsItems() -> [JSON] {
+        let (cfg, totalItems, pinnedCount, refCount, cols, activeCol) = lock.withLock {
+            (
+                settings,
+                payload.items.count,
+                payload.items.filter(\.isPinned).count,
+                referenceItems.count,
+                payload.collections,
+                payload.activeCollection ?? "All"
+            )
+        }
+        let statusValue = "\(cfg.enabled ? "Active" : "Paused") · \(totalItems) clips · \(pinnedCount) pinned"
+            + (refCount > 0 ? " · \(refCount) ref" : "")
+
+        var items: [JSON] = [
+            [
+                "key": "status",
+                "label": "Status",
+                "type": "status",
+                "value": statusValue,
+                "detail": "⌘V cycle · ␣ preview / ×2 ref · X transform · D details · P pin · G group · F search",
+            ],
+            ["key": "enabled", "label": "Active", "type": "toggle", "value": cfg.enabled],
+            ["key": "open_ring", "label": "Open Ring", "type": "button", "detail": "Open the clipboard ring panel"],
+            ["key": "clear_history", "label": "Clear", "type": "button", "detail": "Clear history (keeps pinned clips)"],
+        ]
+        if !Self.hasAccessibilityPermission {
+            items.append([
+                "key": "open_accessibility_settings",
+                "label": "Open Settings",
+                "type": "button",
+                "detail": "Allow Accessibility so Hold ⌘ + Tap V can cycle your clipboard ring",
+            ])
+        }
+
+        var colOptions: [JSON] = [["value": "All", "label": "All"]]
+        colOptions.append(contentsOf: cols.map { ["value": $0, "label": $0] })
+        items.append([
+            "key": "active_collection",
+            "label": "Active collection",
+            "type": "choice",
+            "value": activeCol,
+            "options": colOptions,
+            "section": "Collections",
+        ])
+        if cols.count < Self.maxCollections {
+            items.append([
+                "key": "new_collection",
+                "label": "New collection",
+                "type": "text",
+                "value": "",
+                "detail": "Type a name to create a collection (slots 2–9).",
+                "section": "Collections",
+            ])
+        }
+
+        items.append(contentsOf: [
+            ["key": "interaction_sounds", "label": "Sounds", "type": "toggle", "value": cfg.interactionSounds, "section": "Behavior"],
+            ["key": "show_hints", "label": "Hints", "type": "toggle", "value": cfg.showHints, "section": "Behavior"],
+            ["key": "screenshot_capture", "label": "Screenshots", "type": "toggle", "value": cfg.screenshotCapture, "section": "Behavior"],
+            ["key": "paste_plain_default", "label": "Plain Paste", "type": "toggle", "value": cfg.pastePlainDefault, "section": "Behavior"],
+            ["key": "ai_details_enabled", "label": "AI Details", "type": "toggle", "value": cfg.aiDetailsEnabled, "section": "Behavior"],
+            ["key": "reference_app_affinity", "label": "Smart Ref", "type": "toggle", "value": cfg.referenceAppAffinity, "section": "Behavior"],
+            ["key": "open_delay_ms", "label": "⌘V Delay", "type": "slider", "value": cfg.openDelayMs, "min": 60, "max": 350, "step": 10, "unit": " ms", "section": "Behavior"],
+        ])
+        return items
     }
 
     private func addItemFromTool(_ args: JSON) -> JSON {

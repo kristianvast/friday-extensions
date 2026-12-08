@@ -150,6 +150,7 @@ final class KeysController {
             outputChanged = true
         }
         let updated = store.settings
+        let isLoaded = loaded
         lock.unlock()
 
         store.saveSettings()
@@ -161,11 +162,13 @@ final class KeysController {
         if outputChanged {
             engine.setOutputDevice(updated.outputDevice)
         }
-        if updated.enabled {
-            engine.start(outputDeviceUID: updated.outputDevice)
-            _ = startMonitorIfPermitted()
-        } else {
-            engine.stop()
+        if isLoaded {
+            if updated.enabled {
+                engine.start(outputDeviceUID: updated.outputDevice)
+                _ = startMonitorIfPermitted()
+            } else {
+                engine.stop()
+            }
         }
 
         return status()
@@ -269,6 +272,101 @@ final class KeysController {
             "custom": store.listCustomPacks().map { $0.toJSON() },
             "packs_dir": store.packsDir.path
         ]
+    }
+
+    func settingsReply() -> JSON {
+        ["settings": settingsItems()]
+    }
+
+    func setSetting(key: String, value: Any?) -> JSON {
+        let result: JSON
+        switch key {
+        case "preview":
+            result = preview(["switch": currentSettings().activeSwitch])
+        case "open_input_monitoring_settings":
+            result = configure(["open_input_monitoring_settings": true])
+        case "reset_stats":
+            result = statsTool(["reset": true])
+        case "switch":
+            guard let slug = value as? String else {
+                return ["settings": settingsItems(), "error": "Switch must be a string."]
+            }
+            result = configure(["switch": slug])
+        case "volume", "pitch_variation":
+            guard let num = (value as? NSNumber)?.doubleValue else {
+                return ["settings": settingsItems(), "error": "\(key) must be a number."]
+            }
+            result = configure([key: num / 100.0])
+        case "enabled", "spatial_audio", "mouse_clicks", "scroll_sounds", "scroll_haptics",
+             "sleep_on_voice", "sleep_on_mic", "sleep_on_screen_share", "sleep_on_focus", "sleep_on_media":
+            guard let flag = value as? Bool else {
+                return ["settings": settingsItems(), "error": "\(key) must be a boolean."]
+            }
+            result = configure([key: flag])
+        default:
+            return ["settings": settingsItems(), "error": "Unknown setting '\(key)'."]
+        }
+        var reply: JSON = ["settings": settingsItems()]
+        if let err = result["error"] as? String {
+            reply["error"] = err
+        }
+        return reply
+    }
+
+    private func settingsItems() -> [JSON] {
+        let s = currentSettings()
+        let sleepInfo = sleepMonitor.snapshot()
+        let statusText: String
+        if !s.enabled {
+            statusText = "Muted"
+        } else if let reason = sleepInfo.reason(for: s) {
+            statusText = "Sleeping · \(reason)"
+        } else {
+            statusText = "Active"
+        }
+        let customPacks = store.listCustomPacks()
+        let switchOptions: [JSON] = SwitchCatalog.builtIn.map {
+            ["value": $0.slug, "label": $0.fullName]
+        } + customPacks.map {
+            ["value": $0.id, "label": $0.name]
+        }
+
+        var items: [JSON] = [
+            ["key": "status", "label": "Status", "type": "status", "value": statusText],
+            ["key": "enabled", "label": "Sound", "type": "toggle", "value": s.enabled],
+            ["key": "preview", "label": "Preview", "type": "button", "detail": "Play a short typing sample"],
+        ]
+        if !KeysEventMonitor.hasInputMonitoringPermission {
+            items.append([
+                "key": "open_input_monitoring_settings",
+                "label": "Open Settings",
+                "type": "button",
+                "detail": "Allow Input Monitoring so Friday Keys hears your keyboard everywhere",
+            ])
+        }
+        items.append(contentsOf: [
+            ["key": "switch", "label": "Switch", "type": "choice", "value": s.activeSwitch, "options": switchOptions, "section": "Sound"],
+            ["key": "volume", "label": "Volume", "type": "slider", "value": Int((s.volume * 100).rounded()), "min": 0, "max": 100, "step": 5, "unit": "%", "section": "Sound"],
+            ["key": "pitch_variation", "label": "Pitch variation", "type": "slider", "value": Int((s.pitchVariation * 100).rounded()), "min": 0, "max": 100, "step": 5, "unit": "%", "section": "Sound"],
+            ["key": "spatial_audio", "label": "Spatial audio", "type": "toggle", "value": s.spatialAudio, "section": "Sound"],
+            ["key": "mouse_clicks", "label": "Mouse clicks", "type": "toggle", "value": s.mouseClicks, "section": "Sound"],
+            ["key": "scroll_sounds", "label": "Scroll sounds", "type": "toggle", "value": s.scrollSounds, "section": "Sound"],
+            ["key": "scroll_haptics", "label": "Scroll haptics", "type": "toggle", "value": s.scrollHaptics, "section": "Sound"],
+            ["key": "sleep_on_voice", "label": "Friday Voice", "type": "toggle", "value": s.sleepOnVoice, "section": "Sleep on"],
+            ["key": "sleep_on_mic", "label": "Microphone", "type": "toggle", "value": s.sleepOnMic, "section": "Sleep on"],
+            ["key": "sleep_on_screen_share", "label": "Screen Share", "type": "toggle", "value": s.sleepOnScreenShare, "section": "Sleep on"],
+            ["key": "sleep_on_focus", "label": "Focus", "type": "toggle", "value": s.sleepOnFocus, "section": "Sleep on"],
+            ["key": "sleep_on_media", "label": "Media", "type": "toggle", "value": s.sleepOnMedia, "section": "Sleep on"],
+            [
+                "key": "today_stats",
+                "label": "Today",
+                "type": "status",
+                "value": "\(store.stats.todayKeystrokes) keys, \(store.stats.todayClicks) clicks, \(store.stats.todayScrolls) scrolls",
+                "section": "Stats",
+            ],
+            ["key": "reset_stats", "label": "Reset", "type": "button", "detail": "Reset typing, click, and scroll counters", "section": "Stats"],
+        ])
+        return items
     }
 
     private func currentSettings() -> KeysSettings {
@@ -401,6 +499,11 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         reply = KeysController.shared.load()
     case "unload":
         reply = KeysController.shared.unload()
+    case "settings":
+        reply = KeysController.shared.settingsReply()
+    case "set":
+        let key = (input["key"] as? String) ?? ""
+        reply = KeysController.shared.setSetting(key: key, value: input["value"])
     case "event":
         let name = (input["name"] as? String) ?? ""
         let payload = (input["payload"] as? JSON) ?? [:]

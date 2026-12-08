@@ -132,6 +132,11 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
     case "stop":
         _ = NotchWidgetEngine.shared.setExpanded(false)
         reply = [:]
+    case "settings":
+        reply = NotchWidgetEngine.shared.settingsReply()
+    case "set":
+        let key = (input["key"] as? String) ?? ""
+        reply = NotchWidgetEngine.shared.setSetting(key: key, value: input["value"])
     case "event":
         NotchWidgetEngine.shared.handleEvent(
             name: (input["name"] as? String) ?? "",
@@ -158,7 +163,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
             reply = ["error": "Unknown notchWidget tool."]
         }
     default:
-        reply = ["error": "unknown op"]
+        reply = [:]
     }
 
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)

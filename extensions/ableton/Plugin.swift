@@ -785,7 +785,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
     case "unload", "stop":
         reply = [:]
     default:
-        reply = ["error": "Unknown op."]
+        reply = [:]
     }
 
     let data = (try? JSONSerialization.data(withJSONObject: reply)) ?? Data("{}".utf8)

@@ -31,8 +31,14 @@ The request and the reply are JSON strings; return the reply with `strdup` (Frid
 | `tick` | `{"op":"tick"}` | `{"note":"..."}` or `{}` |
 
 | `load` | `{"op":"load","lease":"..."}`, for `uses` containing `provider` | `{"note":"..."}`, `{"error":"..."}`, or `{}`; called once when the plugin is enabled/loaded with a revocable lease token |
+| `settings` | `{"op":"settings"}` | `{"settings":[Item, ...]}` with current values for Friday's dashboard and menu bar |
+| `set` | `{"op":"set","key":"...","value":...}` (`value` omitted for buttons) | `{"settings":[...]}` with refreshed values; add `"error":"..."` on failure |
 | `stop` | `{"op":"stop","reason":"..."}`, only with `uses` | `{}`; stop what you are doing, the user started talking |
 | `unload` | `{"op":"unload"}` | `{}`; called when the plugin is disabled, uninstalled, updated, or Friday quits; stop child processes and clear resources |
+
+Any op the extension does not recognize must reply `{}` (never an error). `load`, `settings`, and `set` are called on a background thread; dispatch AppKit/UI work to the main queue.
+
+Each `settings` item has: `key` (unique string), `label` (short plain label), `type` (`"toggle"`, `"slider"`, `"choice"`, `"text"`, `"button"`, or `"status"`), `value` (bool for toggle, number for slider, string for choice/text/status; omitted for button), plus optional `section` (groups consecutive items) and `detail` (caption line; for buttons, shown on the left). Sliders add `min`, `max`, positive `step`, and optional `unit` (e.g. `"%"`, `" ms"`). Choices add `options: [{"value":"id","label":"Name"}]`.
 
 `parameters` is standard JSON Schema. Tool names must start with your id, dashes as underscores (`my-notes` -> `my_notes_search`). Calls can arrive on any thread, so guard shared state with a lock.
 
@@ -70,6 +76,16 @@ An extension that starts hand-offs answers `{"op":"turn","arguments":[...],"fold
 | any | `log` | `text` | `{}` |
 
 A tool with `"voice": true` is offered only in voice conversations, never in text chat. A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday.
+
+## Install a local build
+
+Build, sign with Friday's team identity, and install one or more local extensions into Friday's plugins folder:
+
+```bash
+bun scripts/install.ts friday-keys pokey
+```
+
+It validates and builds each extension, signs the `.dylib` for hardened runtime, copies it to `~/Library/Application Support/Friday/plugins/` (or `$FRIDAY_HOME/plugins/`) with a content-hashed filename, removes older builds of that extension, and updates `plugins.json`. Restart Friday from its menu to load the change.
 
 ## Submitting
 
