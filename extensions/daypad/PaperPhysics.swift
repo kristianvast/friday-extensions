@@ -52,7 +52,7 @@ final class PaperSheet {
     let rearMaterial: SCNMaterial
 
     private var cons: [PaperConstraint] = []
-    private static let triangles: (front: [Int32], rear: [Int32]) = {
+    private static let elements: (front: SCNGeometryElement, rear: SCNGeometryElement) = {
         var frontIdx: [Int32] = []
         var rearIdx: [Int32] = []
         let vc = DaypadGeo.vertCols
@@ -66,7 +66,10 @@ final class PaperSheet {
                 rearIdx.append(contentsOf: [i0, i1, i2, i1, i3, i2])
             }
         }
-        return (frontIdx, rearIdx)
+        return (
+            SCNGeometryElement(indices: frontIdx, primitiveType: .triangles),
+            SCNGeometryElement(indices: rearIdx, primitiveType: .triangles)
+        )
     }()
 
     private static let uvSource: SCNGeometrySource = {
@@ -82,16 +85,7 @@ final class PaperSheet {
         return SCNGeometrySource(textureCoordinates: uvs)
     }()
 
-    init(
-        date: Date,
-        today: Date,
-        agenda: DayAgenda?,
-        dark: Bool,
-        showAgenda: Bool,
-        language: String?,
-        stale: Bool,
-        cover: Bool
-    ) {
+    init(date: Date, stale: Bool, cover: Bool) {
         self.date = date
         self.isCover = cover
         self.stale = stale && !cover
@@ -110,7 +104,6 @@ final class PaperSheet {
         rearMaterial.isDoubleSided = false
 
         buildConstraints()
-        reprint(today: today, agenda: agenda, dark: dark, showAgenda: showAgenda, language: language)
         layFlat()
     }
 
@@ -144,24 +137,9 @@ final class PaperSheet {
         }
     }
 
-    func reprint(today: Date, agenda: DayAgenda?, dark: Bool, showAgenda: Bool, language: String?) {
-        let frontImg: CGImage?
-        if isCover {
-            frontImg = PageRenderer.renderCoverTexture(dark: dark, language: language, ripped: rippedFlags)
-        } else {
-            frontImg = PageRenderer.renderPageTexture(
-                date: date,
-                today: today,
-                agenda: agenda,
-                dark: dark,
-                showAgenda: showAgenda,
-                language: language,
-                ripped: rippedFlags
-            )
-        }
-        let backImg = PageRenderer.renderBackTexture(dark: dark, ripped: rippedFlags)
-        frontMaterial.diffuse.contents = frontImg
-        rearMaterial.diffuse.contents = backImg
+    func paint(front: CGImage?, back: CGImage?) {
+        frontMaterial.diffuse.contents = front
+        rearMaterial.diffuse.contents = back
     }
 
     func pinPoint(x: Float) -> SIMD3<Float> {
@@ -247,7 +225,12 @@ final class PaperSheet {
         return true
     }
 
-    func advance(_ dt: Float) {
+    func run(steps: Int, dt: Float) {
+        for _ in 0..<steps { advance(dt) }
+        rebuild()
+    }
+
+    private func advance(_ dt: Float) {
         if sink != sinkTarget {
             let delta = dt / 0.32
             if sink < sinkTarget { sink = min(sinkTarget, sink + delta) }
@@ -310,7 +293,7 @@ final class PaperSheet {
         }
         speed = dt > 0 ? maxMove / dt : 0
 
-        solve(iterations: 6, collisions: true)
+        solve(iterations: 10, collisions: true)
     }
 
     private func stepAir(_ dt: Float) {
@@ -368,12 +351,13 @@ final class PaperSheet {
     }
 
     private func solve(iterations: Int, collisions: Bool) {
+        var w = inv
+        for p in pins { w[p] = 0 }
+        if let g = grab { w[g] = 0 }
         for _ in 0..<iterations {
             for c in cons {
-                let aPinned = pins.contains(c.a) || grab == c.a
-                let bPinned = pins.contains(c.b) || grab == c.b
-                let wa: Float = aPinned ? 0 : inv[c.a]
-                let wb: Float = bPinned ? 0 : inv[c.b]
+                let wa = w[c.a]
+                let wb = w[c.b]
                 let wSum = wa + wb
                 if wSum == 0 { continue }
 
@@ -387,14 +371,13 @@ final class PaperSheet {
                 if wa > 0 { pos[c.a] += offset * wa }
                 if wb > 0 { pos[c.b] -= offset * wb }
             }
-            if collisions { collide() }
+            if collisions { collide(free: w) }
         }
     }
 
-    private func collide() {
+    private func collide(free w: [Float]) {
         let boardTop = DaypadGeo.boardTopY
-        for i in 0..<pos.count {
-            if pins.contains(i) || grab == i { continue }
+        for i in 0..<pos.count where w[i] > 0 {
             if pos[i].y < boardTop {
                 if phi <= 90 {
                     if pos[i].z < 0.6 { pos[i].z = 0.6 }
@@ -427,16 +410,66 @@ final class PaperSheet {
         let fNSrc = SCNGeometrySource(normals: normals.map { SCNVector3($0.x, $0.y, $0.z) })
         let rNSrc = SCNGeometrySource(normals: rearNormals.map { SCNVector3($0.x, $0.y, $0.z) })
 
-        let fElem = SCNGeometryElement(indices: Self.triangles.front, primitiveType: .triangles)
-        let rElem = SCNGeometryElement(indices: Self.triangles.rear, primitiveType: .triangles)
-
-        let fGeo = SCNGeometry(sources: [vSrc, fNSrc, Self.uvSource], elements: [fElem])
+        let fGeo = SCNGeometry(sources: [vSrc, fNSrc, Self.uvSource], elements: [Self.elements.front])
         fGeo.materials = [frontMaterial]
         front.geometry = fGeo
 
-        let rGeo = SCNGeometry(sources: [vSrc, rNSrc, Self.uvSource], elements: [rElem])
+        let rGeo = SCNGeometry(sources: [vSrc, rNSrc, Self.uvSource], elements: [Self.elements.rear])
         rGeo.materials = [rearMaterial]
         rear.geometry = rGeo
+    }
+}
+
+@MainActor
+final class FrameClock: NSObject {
+    private let onFrame: (Int, Float) -> Bool
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+
+    init(onFrame: @escaping (Int, Float) -> Bool) {
+        self.onFrame = onFrame
+    }
+
+    func start(on view: NSView) {
+        guard link == nil else { return }
+        let l = view.displayLink(target: self, selector: #selector(fire(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+        last = 0
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func fire(_ link: CADisplayLink) {
+        let elapsed = last == 0 ? link.duration : min(0.05, link.timestamp - last)
+        last = link.timestamp
+        let steps = max(1, Int((elapsed * 120).rounded()))
+        if !onFrame(steps, Float(elapsed) / Float(steps)) { stop() }
+    }
+}
+
+struct PageStyle {
+    let today: Date
+    let dark: Bool
+    let showAgenda: Bool
+    let language: String?
+
+    func front(_ day: Date, cover: Bool, ripped: [Bool], agenda: DayAgenda?) -> CGImage? {
+        if cover {
+            return PageRenderer.renderCoverTexture(dark: dark, language: language, ripped: ripped)
+        }
+        return PageRenderer.renderPageTexture(
+            date: day,
+            today: today,
+            agenda: agenda,
+            dark: dark,
+            showAgenda: showAgenda,
+            language: language,
+            ripped: ripped
+        )
     }
 }
 
@@ -452,7 +485,7 @@ final class FlightController {
     let cameraNode = SCNNode()
     private var overlay: NSWindow?
     private var flying: [(sheet: PaperSheet, container: SCNNode, age: Float)] = []
-    private var timer: Timer?
+    private lazy var clock = FrameClock { [unowned self] steps, dt in self.tick(steps, dt) }
 
     init() {
         let cam = SCNCamera()
@@ -502,7 +535,7 @@ final class FlightController {
         flying.append((sheet: sheet, container: container, age: 0))
 
         overlay?.orderFrontRegardless()
-        startTimerIfNeeded()
+        if let view = overlay?.contentView { clock.start(on: view) }
     }
 
     private func ensureOverlay(frame: CGRect, level: NSWindow.Level) {
@@ -530,21 +563,10 @@ final class FlightController {
         overlay?.level = level
     }
 
-    private func startTimerIfNeeded() {
-        guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-    }
-
-    private func tick() {
+    private func tick(_ steps: Int, _ dt: Float) -> Bool {
         for i in 0..<flying.count {
-            flying[i].sheet.advance(1.0 / 120.0)
-            flying[i].sheet.advance(1.0 / 120.0)
-            flying[i].sheet.rebuild()
-            flying[i].age += 1.0 / 60.0
+            flying[i].sheet.run(steps: steps, dt: dt)
+            flying[i].age += dt * Float(steps)
         }
         flying.removeAll { item in
             if item.age > 3.6 {
@@ -554,15 +576,14 @@ final class FlightController {
             return false
         }
         if flying.isEmpty {
-            timer?.invalidate()
-            timer = nil
             overlay?.orderOut(nil)
+            return false
         }
+        return true
     }
 
     func teardown() {
-        timer?.invalidate()
-        timer = nil
+        clock.stop()
         for item in flying { item.container.removeFromParentNode() }
         flying.removeAll()
         overlay?.orderOut(nil)
@@ -591,9 +612,15 @@ final class PaperScene {
     private let baseMaterial = SCNMaterial()
     private var incoming: PaperSheet?
     private var leaving: [PaperSheet] = []
-    private var timer: Timer?
+    private lazy var clock = FrameClock { [unowned self] steps, dt in self.tick(steps, dt) }
     private var grabOffset: SIMD3<Float> = .zero
     private let cal = Calendar.current
+    weak var view: NSView?
+    private var pages: [String: CGImage] = [:]
+    private var printing: Set<String> = []
+    private var cleanBack: CGImage?
+    private var printGeneration = 0
+    private static let printQueue = DispatchQueue(label: "daypad.print", qos: .userInitiated)
 
     init(
         date: Date,
@@ -637,18 +664,9 @@ final class PaperScene {
         )
         scene.rootNode.addChildNode(baseNode)
 
-        let isStale = cal.startOfDay(for: date) < cal.startOfDay(for: today)
-        self.top = PaperSheet(
-            date: date,
-            today: today,
-            agenda: agendaProvider?(date),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: isStale,
-            cover: cover
-        )
+        self.top = PaperSheet(date: date, stale: cal.startOfDay(for: date) < cal.startOfDay(for: today), cover: cover)
         addRings()
+        paint(top)
         attach(top)
         refreshBaseTexture()
     }
@@ -714,35 +732,107 @@ final class PaperScene {
         return cal.date(byAdding: .day, value: 1, to: date) ?? date
     }
 
+    private var style: PageStyle {
+        PageStyle(today: today, dark: dark, showAgenda: showAgenda, language: language)
+    }
+
+    private func isStale(_ day: Date) -> Bool {
+        cal.startOfDay(for: day) < cal.startOfDay(for: today)
+    }
+
+    private func makeSheet(_ day: Date, stale: Bool = false, cover: Bool = false) -> PaperSheet {
+        let sheet = PaperSheet(date: day, stale: stale, cover: cover)
+        paint(sheet)
+        return sheet
+    }
+
+    private func page(for day: Date) -> CGImage? {
+        let key = DayInfo.dayKey(for: day)
+        if let image = pages[key] { return image }
+        let image = style.front(day, cover: false, ripped: [false, false], agenda: agendaProvider?(day))
+        pages[key] = image
+        return image
+    }
+
+    private func paint(_ sheet: PaperSheet) {
+        if sheet.rippedFlags.contains(true) {
+            sheet.paint(
+                front: style.front(sheet.date, cover: sheet.isCover, ripped: sheet.rippedFlags, agenda: agendaProvider?(sheet.date)),
+                back: PageRenderer.renderBackTexture(dark: dark, ripped: sheet.rippedFlags)
+            )
+            return
+        }
+        if cleanBack == nil { cleanBack = PageRenderer.renderBackTexture(dark: dark) }
+        let front = sheet.isCover
+            ? style.front(sheet.date, cover: true, ripped: [false, false], agenda: nil)
+            : page(for: sheet.date)
+        sheet.paint(front: front, back: cleanBack)
+    }
+
+    private func paintRipped(_ sheet: PaperSheet) {
+        let style = self.style
+        let provider = agendaProvider
+        let generation = printGeneration
+        let (day, cover, ripped) = (sheet.date, sheet.isCover, sheet.rippedFlags)
+        Task { [weak self] in
+            let (front, back) = await Self.offMain {
+                (
+                    style.front(day, cover: cover, ripped: ripped, agenda: cover ? nil : provider?(day)),
+                    PageRenderer.renderBackTexture(dark: style.dark, ripped: ripped)
+                )
+            }
+            guard self?.printGeneration == generation, sheet.rippedFlags == ripped else { return }
+            sheet.paint(front: front, back: back)
+        }
+    }
+
+    private static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { done in
+            printQueue.async { done.resume(returning: work()) }
+        }
+    }
+
+    private func prefetch() {
+        let window = (-1...2).compactMap { cal.date(byAdding: .day, value: $0, to: date) }
+        let keys = window.map { DayInfo.dayKey(for: $0) }
+        pages = pages.filter { keys.contains($0.key) }
+        let missing = zip(window, keys).filter { pages[$0.1] == nil && !printing.contains($0.1) }
+        guard !missing.isEmpty else { return }
+        printing.formUnion(missing.map(\.1))
+        let style = self.style
+        let provider = agendaProvider
+        let generation = printGeneration
+        Task { [weak self] in
+            let printed = await Self.offMain {
+                missing.map { day, key in
+                    (key, style.front(day, cover: false, ripped: [false, false], agenda: provider?(day)))
+                }
+            }
+            guard let self, self.printGeneration == generation else { return }
+            for (key, image) in printed {
+                self.printing.remove(key)
+                if self.pages[key] == nil { self.pages[key] = image }
+            }
+        }
+    }
+
     private func refreshBaseTexture() {
-        let nextDate = underDate
-        baseMaterial.diffuse.contents = PageRenderer.renderPageTexture(
-            date: nextDate,
-            today: today,
-            agenda: agendaProvider?(nextDate),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language
-        )
+        baseMaterial.diffuse.contents = page(for: underDate)
+        prefetch()
     }
 
     func repaint() {
-        top.reprint(today: today, agenda: agendaProvider?(top.date), dark: dark, showAgenda: showAgenda, language: language)
+        pages.removeAll()
+        printing.removeAll()
+        cleanBack = nil
+        printGeneration += 1
+        paint(top)
         refreshBaseTexture()
     }
 
     func showCover() {
         detach(top)
-        top = PaperSheet(
-            date: date,
-            today: today,
-            agenda: agendaProvider?(date),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: false,
-            cover: true
-        )
+        top = makeSheet(date, cover: true)
         attach(top)
         refreshBaseTexture()
     }
@@ -760,17 +850,17 @@ final class PaperScene {
         guard let g = top.grab else { return }
         let row = g / DaypadGeo.vertCols
         let col = g % DaypadGeo.vertCols
-        let x = DaypadGeo.x0 + DaypadGeo.cw * Float(col)
-        let anchor = top.pinPoint(x: x)
-        let radius = max(12.0, DaypadGeo.ch * Float(row - 1))
-        let dy = Float(point.y) - (-anchor.y)
-        let clamped = max(-radius, min(radius, dy))
-        let ratio = max(-1.0, min(1.0, clamped / radius))
-        let phiRad = acos(ratio)
+        let restX = DaypadGeo.x0 + DaypadGeo.cw * Float(col)
+        let reach = max(12.0, DaypadGeo.ch * Float(row - 1))
+        let want = SIMD3<Float>(Float(point.x), -Float(point.y), 0) + grabOffset
+        let dx = max(-reach * 0.4, min(reach * 0.4, want.x - restX))
+        let radius = (reach * reach - dx * dx).squareRoot()
+        let anchor = top.pinPoint(x: restX)
+        let dy = max(-radius, min(radius, anchor.y - want.y))
         top.target = SIMD3<Float>(
-            x,
-            anchor.y - cos(phiRad) * radius,
-            anchor.z + sin(phiRad) * radius
+            restX + dx,
+            anchor.y - dy,
+            anchor.z + (radius * radius - dy * dy).squareRoot()
         )
     }
 
@@ -788,16 +878,7 @@ final class PaperScene {
     func beginBack() {
         guard incoming == nil else { return }
         let prevDate = cal.date(byAdding: .day, value: -1, to: date) ?? date
-        let sheet = PaperSheet(
-            date: prevDate,
-            today: today,
-            agenda: agendaProvider?(prevDate),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: false,
-            cover: false
-        )
+        let sheet = makeSheet(prevDate)
         sheet.setStraight(phi: 195)
         let idx = DaypadGeo.rows * DaypadGeo.vertCols + DaypadGeo.cols / 2
         sheet.grab = idx
@@ -848,14 +929,13 @@ final class PaperScene {
         if top.pins.count == 2 && pulled > 46.0 {
             let firstPin = pullRight ? DaypadGeo.pinIndices[0] : DaypadGeo.pinIndices[1]
             if top.rip(pin: firstPin) {
-                top.reprint(today: today, agenda: agendaProvider?(top.date), dark: dark, showAgenda: showAgenda, language: language)
+                paintRipped(top)
                 return .firstRip
             }
         } else if top.pins.count == 1 && pulled > 130.0 {
-            let lastPin = top.pins[0]
-            _ = top.rip(pin: lastPin)
-            top.reprint(today: today, agenda: agendaProvider?(top.date), dark: dark, showAgenda: showAgenda, language: language)
+            _ = top.rip(pin: top.pins[0])
             let torn = top
+            paintRipped(torn)
             replaceTopAfterRemoval()
             return .detached(torn)
         }
@@ -873,16 +953,7 @@ final class PaperScene {
             commitForward()
         } else if delta < 0 {
             let prevDate = cal.date(byAdding: .day, value: -1, to: date) ?? date
-            let sheet = PaperSheet(
-                date: prevDate,
-                today: today,
-                agenda: agendaProvider?(prevDate),
-                dark: dark,
-                showAgenda: showAgenda,
-                language: language,
-                stale: false,
-                cover: false
-            )
+            let sheet = makeSheet(prevDate)
             sheet.setStraight(phi: 190)
             sheet.grab = DaypadGeo.rows * DaypadGeo.vertCols + DaypadGeo.cols / 2
             sheet.script = SheetScript(fromPhi: 190, toPhi: 0, duration: 0.30, elapsed: 0)
@@ -896,8 +967,8 @@ final class PaperScene {
 
     func tearImmediately() -> PaperSheet {
         for pin in DaypadGeo.pinIndices { _ = top.rip(pin: pin) }
-        top.reprint(today: today, agenda: agendaProvider?(top.date), dark: dark, showAgenda: showAgenda, language: language)
         let torn = top
+        paintRipped(torn)
         replaceTopAfterRemoval()
         return torn
     }
@@ -906,17 +977,7 @@ final class PaperScene {
         let wasCover = top.isCover
         detach(top)
         date = targetDate
-        let isStale = cal.startOfDay(for: date) < cal.startOfDay(for: today)
-        top = PaperSheet(
-            date: date,
-            today: today,
-            agenda: agendaProvider?(date),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: isStale,
-            cover: false
-        )
+        top = makeSheet(date, stale: isStale(date))
         attach(top)
         refreshBaseTexture()
         if wasCover { onCoverGone?() }
@@ -941,17 +1002,7 @@ final class PaperScene {
         if !wasCover {
             date = cal.date(byAdding: .day, value: 1, to: date) ?? date
         }
-        let isStale = cal.startOfDay(for: date) < cal.startOfDay(for: today)
-        top = PaperSheet(
-            date: date,
-            today: today,
-            agenda: agendaProvider?(date),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: isStale,
-            cover: false
-        )
+        top = makeSheet(date, stale: isStale(date))
         attach(top)
         refreshBaseTexture()
         onTurn?()
@@ -965,17 +1016,7 @@ final class PaperScene {
         if !wasCover {
             date = cal.date(byAdding: .day, value: 1, to: date) ?? date
         }
-        let isStale = cal.startOfDay(for: date) < cal.startOfDay(for: today)
-        top = PaperSheet(
-            date: date,
-            today: today,
-            agenda: agendaProvider?(date),
-            dark: dark,
-            showAgenda: showAgenda,
-            language: language,
-            stale: isStale,
-            cover: false
-        )
+        top = makeSheet(date, stale: isStale(date))
         attach(top)
         refreshBaseTexture()
         if wasCover { onCoverGone?() }
@@ -983,21 +1024,14 @@ final class PaperScene {
     }
 
     private func runTimer() {
-        guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        if let view { clock.start(on: view) }
     }
 
-    private func tick() {
+    private func tick(_ steps: Int, _ dt: Float) -> Bool {
         var active = false
 
         if top.mode != .resting {
-            top.advance(1.0 / 120.0)
-            top.advance(1.0 / 120.0)
-            top.rebuild()
+            top.run(steps: steps, dt: dt)
             if top.mode == .settling && top.speed < 2.0 && top.pins.count == 2 {
                 top.layFlat()
                 top.mode = .resting
@@ -1007,9 +1041,7 @@ final class PaperScene {
         }
 
         if let inc = incoming {
-            inc.advance(1.0 / 120.0)
-            inc.advance(1.0 / 120.0)
-            inc.rebuild()
+            inc.run(steps: steps, dt: dt)
             if inc.mode == .autoBack, let s = inc.script, s.elapsed >= s.duration {
                 detach(top)
                 date = inc.date
@@ -1028,9 +1060,7 @@ final class PaperScene {
         }
 
         leaving.removeAll { sheet in
-            sheet.advance(1.0 / 120.0)
-            sheet.advance(1.0 / 120.0)
-            sheet.rebuild()
+            sheet.run(steps: steps, dt: dt)
             if let s = sheet.script, s.elapsed >= s.duration {
                 detach(sheet)
                 onLand?()
@@ -1040,14 +1070,10 @@ final class PaperScene {
             return false
         }
 
-        if !active {
-            timer?.invalidate()
-            timer = nil
-        }
+        return active
     }
 
     func teardown() {
-        timer?.invalidate()
-        timer = nil
+        clock.stop()
     }
 }

@@ -341,7 +341,7 @@ final class DaypadWindowController: NSObject, NSMenuDelegate {
             showAgenda: cfg.showFridayAgenda,
             language: cfg.language,
             cover: cfg.showCover,
-            agendaProvider: { [weak self] d in self?.agendaProvider?(d) }
+            agendaProvider: agendaProvider
         )
         ps.onDateChange = { [weak self] newDate in self?.onDateChanged?(newDate) }
         ps.onTurn = { [weak self] in self?.sounds.playTurn() }
@@ -356,6 +356,7 @@ final class DaypadWindowController: NSObject, NSMenuDelegate {
         scnView.autoenablesDefaultLighting = false
         scnView.rendersContinuously = false
         stage.contentView = scnView
+        ps.view = scnView
 
         board.onBeginFlip = { [weak ps] pt in ps?.beginFlip(at: pt) }
         board.onDragFlip = { [weak ps] pt in ps?.dragFlip(to: pt) }
@@ -386,9 +387,8 @@ final class DaypadWindowController: NSObject, NSMenuDelegate {
         }
         board.onEndTear = { [weak ps] in ps?.endTear() }
         board.onDoubleClick = { [weak ps] in ps?.riffle(to: Date()) }
-        board.onMoveWindow = { [weak p, weak stage] newOrigin in
+        board.onMoveWindow = { [weak p] newOrigin in
             p?.setFrameOrigin(newOrigin)
-            stage?.setFrameOrigin(newOrigin)
         }
         board.onEndMoveWindow = { [weak self, weak p] in
             if let origin = p?.frame.origin {
