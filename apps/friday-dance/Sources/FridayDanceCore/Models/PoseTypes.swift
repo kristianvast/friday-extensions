@@ -148,15 +148,34 @@ public struct Pose3D: Codable, Equatable, Sendable {
             let x = Float((j.x - cx) * aspect * metersPerUnit)
             let y = Float((cy - j.y) * metersPerUnit)
             var z: Float = 0
-            if name == .leftWrist || name == .rightWrist {
-                z = 0.08
-            } else if name == .leftElbow || name == .rightElbow {
-                z = 0.03
-            } else if name == .nose {
+            if name == .nose {
                 z = 0.06
             }
             out[name] = Joint3D(x: x, y: y, z: z, confidence: Float(j.visibility))
         }
+
+        // Geometric depth lift: when a limb foreshortens in 2D relative to its typical length,
+        // lift the distal joint naturally forward (+Z toward camera) for expressive 3D dance motion.
+        func liftLimb(_ parent: JointName, _ child: JointName, expectedLen: Float, forwardSign: Float = 1.0, maxZ: Float = 0.28) {
+            guard let p = out[parent], var c = out[child] else { return }
+            let dx = c.x - p.x
+            let dy = c.y - p.y
+            let len2D = hypot(dx, dy)
+            if len2D < expectedLen {
+                let dz = sqrt(max(0, expectedLen * expectedLen - len2D * len2D))
+                c.z = p.z + min(maxZ, dz * 0.65) * forwardSign
+                out[child] = c
+            } else {
+                c.z = p.z + 0.02 * forwardSign
+                out[child] = c
+            }
+        }
+        liftLimb(.leftShoulder, .leftElbow, expectedLen: 0.28, maxZ: 0.22)
+        liftLimb(.leftElbow, .leftWrist, expectedLen: 0.26, maxZ: 0.28)
+        liftLimb(.rightShoulder, .rightElbow, expectedLen: 0.28, maxZ: 0.22)
+        liftLimb(.rightElbow, .rightWrist, expectedLen: 0.26, maxZ: 0.28)
+        liftLimb(.leftHip, .leftKnee, expectedLen: 0.42, maxZ: 0.24)
+        liftLimb(.rightHip, .rightKnee, expectedLen: 0.42, maxZ: 0.24)
         return Pose3D(joints: out)
     }
 

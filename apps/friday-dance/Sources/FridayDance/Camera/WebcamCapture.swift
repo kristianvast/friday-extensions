@@ -6,12 +6,12 @@ import Foundation
 public final class WebcamCapture: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputSampleBufferDelegate {
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "com.friday.dance.camera", qos: .userInteractive)
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var isRunning = false
     private var lastEmit: CFTimeInterval = 0
-    private let minInterval: CFTimeInterval = 1.0 / 26.0
+    private let minInterval: CFTimeInterval = 1.0 / 28.0
 
-    public var onFrame: (@Sendable (CGImage) -> Void)?
+    public var captureSession: AVCaptureSession { session }
+    public var onPixelBuffer: (@Sendable (CVPixelBuffer) -> Void)?
 
     public static func authorizationStatus() -> AVAuthorizationStatus {
         AVCaptureDevice.authorizationStatus(for: .video)
@@ -36,7 +36,11 @@ public final class WebcamCapture: NSObject, @unchecked Sendable, AVCaptureVideoD
         }
 
         session.beginConfiguration()
-        session.sessionPreset = .hd1280x720
+        if session.canSetSessionPreset(.vga640x480) {
+            session.sessionPreset = .vga640x480
+        } else if session.canSetSessionPreset(.medium) {
+            session.sessionPreset = .medium
+        }
         for old in session.inputs { session.removeInput(old) }
         for old in session.outputs { session.removeOutput(old) }
         guard session.canAddInput(input) else {
@@ -80,9 +84,7 @@ public final class WebcamCapture: NSObject, @unchecked Sendable, AVCaptureVideoD
         if now - lastEmit < minInterval { return }
         lastEmit = now
         guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        let ci = CIImage(cvPixelBuffer: pb)
-        guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
-        onFrame?(cg)
+        onPixelBuffer?(pb)
     }
 }
 

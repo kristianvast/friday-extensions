@@ -12,6 +12,7 @@ public final class YoloPoseDetector: @unchecked Sendable {
     private let inputName: String
     private let outputName: String
     private let lock = NSLock()
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var pixelBufferPool: CVPixelBuffer?
 
     public init(
@@ -72,10 +73,42 @@ public final class YoloPoseDetector: @unchecked Sendable {
     }
 
     public func detect(pixelBuffer: CVPixelBuffer, maxPeople: Int = 4) throws -> [DetectedPerson] {
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        let context = CIContext(options: [.useSoftwareRenderer: false])
-        guard let cg = context.createCGImage(ciImage, from: ciImage.extent) else { return [] }
-        return try detect(cgImage: cg, maxPeople: maxPeople)
+        let origW = Double(CVPixelBufferGetWidth(pixelBuffer))
+        let origH = Double(CVPixelBufferGetHeight(pixelBuffer))
+        guard origW > 1, origH > 1 else { return [] }
+
+        lock.lock()
+        defer { lock.unlock() }
+
+        let (buffer, scale, padX, padY) = try letterbox(pixelBuffer: pixelBuffer, origW: origW, origH: origH)
+        return try runInference(
+            pixelBuffer: buffer,
+            origW: origW,
+            origH: origH,
+            scale: scale,
+            padX: padX,
+            padY: padY,
+            maxPeople: maxPeople
+        )
+    }
+
+    private func letterbox(pixelBuffer: CVPixelBuffer, origW: Double, origH: Double) throws -> (CVPixelBuffer, Double, Double, Double) {
+        let dst = try ensureLetterboxBuffer()
+        let target = Double(inputSize)
+        let scale = min(target / origW, target / origH)
+        let drawW = origW * scale
+        let drawH = origH * scale
+        let padX = (target - drawW) * 0.5
+        let padY = (target - drawH) * 0.5
+
+        let srcCI = CIImage(cvPixelBuffer: pixelBuffer)
+        let scaled = srcCI
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .transformed(by: CGAffineTransform(translationX: padX, y: padY))
+        let black = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: target, height: target))
+        let composed = scaled.composited(over: black)
+        ciContext.render(composed, to: dst, bounds: CGRect(x: 0, y: 0, width: target, height: target), colorSpace: CGColorSpaceCreateDeviceRGB())
+        return (dst, scale, padX, padY)
     }
 
     private func ensureLetterboxBuffer() throws -> CVPixelBuffer {

@@ -98,8 +98,9 @@ public final class DanceStageScene {
 
     private func setupFloorAndGrid() {
         let floor = SCNFloor()
-        floor.reflectivity = 0.28
-        floor.reflectionFalloffEnd = 4.5
+        floor.reflectivity = 0.22
+        floor.reflectionFalloffEnd = 4.0
+        floor.reflectionResolutionScaleFactor = 0.5
         let floorMat = SCNMaterial()
         floorMat.diffuse.contents = NSColor(red: 0.04, green: 0.03, blue: 0.12, alpha: 1)
         floorMat.roughness.contents = 0.22

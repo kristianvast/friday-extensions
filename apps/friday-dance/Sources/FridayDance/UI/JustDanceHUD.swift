@@ -1,7 +1,30 @@
+import AVFoundation
 import AVKit
 import FridayDanceCore
+import QuartzCore
 import SceneKit
 import SwiftUI
+
+public struct CameraPreviewView: NSViewRepresentable {
+    public let session: AVCaptureSession
+
+    public func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
+        preview.transform = CATransform3DMakeScale(-1, 1, 1)
+        preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer?.addSublayer(preview)
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        if let preview = nsView.layer?.sublayers?.first as? AVCaptureVideoPreviewLayer {
+            preview.frame = nsView.bounds
+        }
+    }
+}
 
 public struct StageSceneContainer: NSViewRepresentable {
     public let stage: DanceStageScene
@@ -11,7 +34,7 @@ public struct StageSceneContainer: NSViewRepresentable {
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
         view.allowsCameraControl = false
-        view.antialiasingMode = .multisampling4X
+        view.antialiasingMode = .multisampling2X
         view.preferredFramesPerSecond = 60
         view.isPlaying = true
         view.backgroundColor = NSColor(red: 0.04, green: 0.02, blue: 0.12, alpha: 1)
@@ -97,7 +120,7 @@ public struct JustDanceStageView: View {
                 PlayerScoreCard(
                     state: player,
                     style: DancerStyle.player(player.id),
-                    tracked: controller.trackedPlayers.first(where: { $0.id == player.id })
+                    badge: controller.playerTrackBadges[player.id]
                 )
             }
 
@@ -111,7 +134,7 @@ public struct JustDanceStageView: View {
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
-                            Text(formatTime(controller.songTime) + " / " + formatTime(song.duration))
+                            Text(controller.hudTimeText + " / " + formatTime(song.duration))
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.75))
                         }
@@ -150,11 +173,8 @@ public struct JustDanceStageView: View {
                     .buttonStyle(.plain)
                 }
 
-                if controller.showWebcamPiP, let frame = controller.latestCameraFrame {
-                    Image(decorative: frame, scale: 1.0)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .scaleEffect(x: -1, y: 1)
+                if controller.showWebcamPiP && controller.cameraActive && includeSceneBackground {
+                    CameraPreviewView(session: controller.webcam.captureSession)
                         .frame(width: 172, height: 98)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
@@ -216,21 +236,18 @@ public struct JustDanceStageView: View {
             Spacer()
 
             if let song = controller.selectedSong?.song {
-                let sync = SongSynchronizer(song: song)
-                let upcoming = sync.upcomingPictograms(at: controller.songTime, window: 5.5)
-                PictogramTrackView(cues: upcoming, currentTime: controller.songTime, aspect: song.referenceAspect)
-                    .frame(width: 470, height: 112)
+                PictogramTrackView(
+                    cues: controller.upcomingPictograms,
+                    clock: controller.pictogramClock,
+                    aspect: song.referenceAspect
+                )
+                .frame(width: 470, height: 112)
             }
         }
     }
 
     private var karaokeLyricsBox: some View {
-        let lyricInfo: (current: LyricLine?, next: LyricLine?, progress: Double) = {
-            guard let song = controller.selectedSong?.song else { return (nil, nil, 0) }
-            return SongSynchronizer(song: song).activeLyric(at: controller.songTime)
-        }()
-
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 3)
                 .fill(
                     LinearGradient(
@@ -242,7 +259,7 @@ public struct JustDanceStageView: View {
                 .frame(width: 6, height: 58)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(lyricInfo.current?.text ?? "Get ready to dance!")
+                Text(controller.currentLyricText)
                     .font(.system(size: 22, weight: .black, design: .rounded))
                     .foregroundStyle(
                         LinearGradient(
@@ -254,8 +271,8 @@ public struct JustDanceStageView: View {
                     .shadow(color: .cyan.opacity(0.65), radius: 10)
                     .lineLimit(2)
 
-                if let next = lyricInfo.next {
-                    Text(next.text)
+                if !controller.nextLyricText.isEmpty {
+                    Text(controller.nextLyricText)
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.55))
                         .lineLimit(1)
@@ -321,7 +338,7 @@ public struct JustDanceStageView: View {
 public struct PlayerScoreCard: View {
     public let state: PlayerScoreState
     public let style: DancerStyle
-    public let tracked: TrackedPlayer?
+    public let badge: PlayerTrackBadge?
 
     public var body: some View {
         let rank = state.starRank
@@ -347,7 +364,7 @@ public struct PlayerScoreCard: View {
                 }
 
                 Circle()
-                    .fill((tracked?.isActive == true) ? (tracked?.usedTrue3D == true ? Color.green : Color.cyan) : Color.gray.opacity(0.5))
+                    .fill((badge?.isActive == true) ? (badge?.usedTrue3D == true ? Color.green : Color.cyan) : Color.gray.opacity(0.5))
                     .frame(width: 8, height: 8)
             }
 
@@ -453,11 +470,12 @@ public struct RatingBadgeView: View {
 
 public struct PictogramTrackView: View {
     public let cues: [PictogramCue]
-    public let currentTime: Double
+    @ObservedObject public var clock: PictogramClock
     public var aspect: Double = 16.0 / 9.0
     private let windowSeconds: Double = 5.5
 
     public var body: some View {
+        let currentTime = clock.time
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)

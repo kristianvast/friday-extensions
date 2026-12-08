@@ -19,6 +19,16 @@ public struct RatingPopup: Identifiable, Equatable {
     public let createdAt: TimeInterval
 }
 
+public struct PlayerTrackBadge: Equatable, Sendable {
+    public let isActive: Bool
+    public let usedTrue3D: Bool
+}
+
+@MainActor
+public final class PictogramClock: ObservableObject {
+    @Published public var time: Double = 0
+}
+
 private final class CameraGate: @unchecked Sendable {
     private let lock = NSLock()
     private var busy = false
@@ -55,12 +65,14 @@ public final class DanceGameController: ObservableObject {
     @Published public var isPaused: Bool = false
     @Published public var showWebcamPiP: Bool = true
     @Published public var showReferenceVideoPiP: Bool = false
-    @Published public var songTime: Double = 0
+    @Published public var hudTimeText: String = "0:00"
+    @Published public var currentLyricText: String = "Get ready to dance!"
+    @Published public var nextLyricText: String = ""
+    @Published public var upcomingPictograms: [PictogramCue] = []
     @Published public var playerScores: [PlayerScoreState] = []
-    @Published public var trackedPlayers: [TrackedPlayer] = []
+    @Published public var playerTrackBadges: [Int: PlayerTrackBadge] = [:]
     @Published public var activePopups: [RatingPopup] = []
     @Published public var goldMoveBannerActive: Bool = false
-    @Published public var latestCameraFrame: CGImage?
     @Published public var cameraAuthorized: Bool = false
     @Published public var cameraActive: Bool = false
     @Published public var demoMirrorMode: Bool = false
@@ -69,6 +81,13 @@ public final class DanceGameController: ObservableObject {
     @Published public var importProgress: Double = 0
     @Published public var importStatus: String = ""
     @Published public var errorMessage: String?
+
+    public let pictogramClock = PictogramClock()
+    public private(set) var songTime: Double = 0
+    private var latestTrackedPlayers: [TrackedPlayer] = []
+    private var lastHUDClockSecond: Int = -1
+    private var lastPictoTick: CFTimeInterval = 0
+    private var lastPictoIDs: [Double] = []
 
     public let stageScene: DanceStageScene
     public let audioPlayer = DanceAudioPlayer()
@@ -107,13 +126,18 @@ public final class DanceGameController: ObservableObject {
         let gate = cameraGate
         let pipe = pipeline
         let tracker = slotTracker
-        webcam.onFrame = { [weak self] cgImage in
+        webcam.onPixelBuffer = { [weak self] pixelBuffer in
             let state = gate.tryAcquire()
             guard state.acquired else { return }
 
             let maxP = tracker.maxPlayers
-            let liveAspect = Double(cgImage.width) / max(1.0, Double(cgImage.height))
-            let detections = pipe.detect(cgImage: cgImage, maxPlayers: maxP, mirror: true, enableVision3D: true)
+            let liveAspect = Double(CVPixelBufferGetWidth(pixelBuffer)) / max(1.0, Double(CVPixelBufferGetHeight(pixelBuffer)))
+            let detections = pipe.detect(
+                pixelBuffer: pixelBuffer,
+                maxPlayers: maxP,
+                mirror: true,
+                enableVision3D: false
+            )
             let now = CACurrentMediaTime()
             let tracked = tracker.update(
                 detections: detections,
@@ -123,10 +147,14 @@ public final class DanceGameController: ObservableObject {
             )
 
             DispatchQueue.main.async { [weak self] in
-                if let self {
-                    self.latestCameraFrame = cgImage
-                    if !self.demoMirrorMode {
-                        self.trackedPlayers = tracked
+                if let self, !self.demoMirrorMode {
+                    self.latestTrackedPlayers = tracked
+                    var badges: [Int: PlayerTrackBadge] = [:]
+                    for p in tracked {
+                        badges[p.id] = PlayerTrackBadge(isActive: p.isActive, usedTrue3D: p.usedTrue3D)
+                    }
+                    if badges != self.playerTrackBadges {
+                        self.playerTrackBadges = badges
                     }
                 }
                 gate.release()
@@ -165,6 +193,16 @@ public final class DanceGameController: ObservableObject {
         activePopups = []
         goldMoveBannerActive = false
         songTime = 0
+        pictogramClock.time = 0
+        hudTimeText = "0:00"
+        currentLyricText = "Get ready to dance!"
+        nextLyricText = ""
+        upcomingPictograms = []
+        lastHUDClockSecond = -1
+        lastPictoTick = 0
+        lastPictoIDs = []
+        latestTrackedPlayers = []
+        playerTrackBadges = [:]
         lastBeatEvaluated = -1
         isPaused = false
         errorMessage = nil
@@ -238,9 +276,16 @@ public final class DanceGameController: ObservableObject {
         }
 
         let coachPose = sync.coachPose3D(at: currentT)
-        let activePlayers = demoMirrorMode ? simulatedPlayers(coachPose: coachPose, time: currentT) : trackedPlayers
+        let activePlayers = demoMirrorMode ? simulatedPlayers(coachPose: coachPose, time: currentT) : latestTrackedPlayers
         if demoMirrorMode {
-            trackedPlayers = activePlayers
+            latestTrackedPlayers = activePlayers
+            var badges: [Int: PlayerTrackBadge] = [:]
+            for p in activePlayers {
+                badges[p.id] = PlayerTrackBadge(isActive: p.isActive, usedTrue3D: p.usedTrue3D)
+            }
+            if badges != playerTrackBadges {
+                playerTrackBadges = badges
+            }
         }
 
         let leaderIndex = playerScores.max(by: { $0.score < $1.score }).flatMap { $0.score > 0 ? $0.id : nil }
@@ -253,6 +298,8 @@ public final class DanceGameController: ObservableObject {
             leaderIndex: leaderIndex
         )
 
+        updateHUDIfNeeded(time: currentT, now: now, sync: sync)
+
         let beatDuration = 60.0 / max(60.0, sync.song.bpm)
         let beatIndex = Int(currentT / beatDuration)
         if beatIndex > lastBeatEvaluated && currentT > 2.5 {
@@ -260,7 +307,34 @@ public final class DanceGameController: ObservableObject {
             evaluateBeat(at: currentT, sync: sync, activePlayers: activePlayers)
         }
 
-        activePopups.removeAll { now - $0.createdAt > 0.95 }
+        if !activePopups.isEmpty && activePopups.contains(where: { now - $0.createdAt > 0.95 }) {
+            activePopups.removeAll { now - $0.createdAt > 0.95 }
+        }
+    }
+
+    private func updateHUDIfNeeded(time currentT: Double, now: CFTimeInterval, sync: SongSynchronizer) {
+        let sec = max(0, Int(currentT))
+        if sec != lastHUDClockSecond {
+            lastHUDClockSecond = sec
+            hudTimeText = String(format: "%d:%02d", sec / 60, sec % 60)
+        }
+
+        let lyricInfo = sync.activeLyric(at: currentT)
+        let curLyric = lyricInfo.current?.text ?? "Get ready to dance!"
+        let nxtLyric = lyricInfo.next?.text ?? ""
+        if curLyric != currentLyricText { currentLyricText = curLyric }
+        if nxtLyric != nextLyricText { nextLyricText = nxtLyric }
+
+        if now - lastPictoTick >= 0.05 {
+            lastPictoTick = now
+            pictogramClock.time = currentT
+            let cues = sync.upcomingPictograms(at: currentT, window: 5.5)
+            let ids = cues.map(\.id)
+            if ids != lastPictoIDs {
+                lastPictoIDs = ids
+                upcomingPictograms = cues
+            }
+        }
     }
 
     private func evaluateBeat(at time: Double, sync: SongSynchronizer, activePlayers: [TrackedPlayer]) {
@@ -467,9 +541,19 @@ public final class DanceGameController: ObservableObject {
             selectedSong = entry
             synchronizer = SongSynchronizer(song: entry.song)
             songTime = time
+            pictogramClock.time = time
+            let sec = max(0, Int(time))
+            hudTimeText = String(format: "%d:%02d", sec / 60, sec % 60)
+            let lyricInfo = synchronizer!.activeLyric(at: time)
+            currentLyricText = lyricInfo.current?.text ?? "Get ready to dance!"
+            nextLyricText = lyricInfo.next?.text ?? ""
+            upcomingPictograms = synchronizer!.upcomingPictograms(at: time, window: 5.5)
             let coachPose = synchronizer!.coachPose3D(at: time)
             let sim = simulatedPlayers(coachPose: coachPose, time: time)
-            trackedPlayers = sim
+            latestTrackedPlayers = sim
+            var badges: [Int: PlayerTrackBadge] = [:]
+            for p in sim { badges[p.id] = PlayerTrackBadge(isActive: p.isActive, usedTrue3D: p.usedTrue3D) }
+            playerTrackBadges = badges
             let scores = [12_480, 11_320, 9_840, 8_690]
             let ratings: [MoveRating] = goldActive ? [.yeah, .yeah, .perfect, .superMove] : [.perfect, .superMove, .perfect, .good]
             let now = CACurrentMediaTime()
