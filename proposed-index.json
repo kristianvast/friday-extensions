@@ -67,12 +67,12 @@
     },
     {
       "id": "friday-agents",
-      "name": "Friday Agents",
+      "name": "Friday Chat",
       "author": "Kristian Vastveit",
       "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
-      "app": "Friday Agents Chat.app",
+      "app": "Friday Chat.app",
       "source": "https://github.com/kristianvast/friday-chat",
-      "version": "0.1.15",
+      "version": "0.1.16",
       "tools": [
         "friday_agents_tasks",
         "friday_agents_reply",
@@ -98,8 +98,8 @@
           "sha256": "9f9bbbd248329a27a40dbe8f529f982b840ee3dcd2d79975a6bc22bc6b9d72de"
         }
       },
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.15/friday-agents-0.1.15.zip",
-      "sha256": "cefaa4d5d933f28de5396cc58c3b92adc539fefcb6e423871448b88b742d6c10"
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.16/friday-agents-0.1.16.zip",
+      "sha256": "3579dccf78776b1058fbfdb9448aae81ab2e6d5a1fb395d23047a00ff9ebb6eb"
     },
     {
       "id": "local-models",
