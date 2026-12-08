@@ -1,6 +1,6 @@
-use crate::dsp::{SoundBank, synthesize_bank};
+use crate::dsp::{SoundBank, load_embedded_bank};
 use crate::packs::load_custom_pack_bank;
-use crate::profiles::{BUILT_IN, normalize_slug, resolve_builtin};
+use crate::profiles::{BUILT_IN, normalize_slug, resolve_switch};
 use crate::settings::SettingsStore;
 
 #[derive(Debug, Default)]
@@ -53,8 +53,8 @@ impl KeysRuntime {
     }
 
     pub(crate) fn resolve_switch_bank(&self, query: &str) -> Result<SoundBank, String> {
-        if let Some(spec) = resolve_builtin(query) {
-            return Ok(synthesize_bank(spec));
+        if let Some(profile) = resolve_switch(query) {
+            return load_embedded_bank(profile);
         }
         let norm = normalize_slug(query);
         let packs = self.store.list_custom_packs();
@@ -76,6 +76,21 @@ pub(crate) fn build_bank(store: &SettingsStore, slug: &str) -> SoundBank {
     {
         return loaded;
     }
-    let spec = resolve_builtin(slug).unwrap_or(&BUILT_IN[0]);
-    synthesize_bank(spec)
+    let profile = resolve_switch(slug).unwrap_or(&BUILT_IN[0]);
+    load_embedded_bank(profile).unwrap_or_else(|err| {
+        eprintln!(
+            "friday-keys: failed to decode embedded pack '{}': {err}",
+            profile.slug
+        );
+        SoundBank {
+            switch_id: profile.slug.to_owned(),
+            custom: false,
+            clips: Vec::new(),
+            zone_down: std::array::from_fn(|_| 0..0),
+            zone_up: std::array::from_fn(|_| 0..0),
+            mouse_down_index: 0,
+            mouse_up_index: 0,
+            scroll_tick_index: 0,
+        }
+    })
 }

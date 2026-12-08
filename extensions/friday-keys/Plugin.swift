@@ -2,7 +2,7 @@ import Foundation
 
 typealias JSON = [String: Any]
 
-private let keysInstructions = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Japanese Black, Crystal Purple, Oreo, Cardboard, Milky Yellow, Super Red, Cream, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state."
+private let keysInstructions = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state."
 
 final class KeysController {
     static let shared = KeysController()
@@ -15,8 +15,21 @@ final class KeysController {
     private var loaded = false
 
     private init() {
-        let initialSwitch = store.settings.activeSwitch
-        let initialCustom = store.listCustomPacks().first { $0.id == initialSwitch }
+        let savedSwitch = store.settings.activeSwitch
+        let customPacks = store.listCustomPacks()
+        let initialSwitch: String
+        if let resolved = SwitchCatalog.resolve(savedSwitch) {
+            initialSwitch = resolved.slug
+        } else if customPacks.contains(where: { $0.id == savedSwitch }) {
+            initialSwitch = savedSwitch
+        } else {
+            initialSwitch = SwitchCatalog.defaultSlug
+        }
+        if initialSwitch != savedSwitch {
+            store.settings.activeSwitch = initialSwitch
+            store.saveSettings()
+        }
+        let initialCustom = customPacks.first { $0.id == initialSwitch }
         let bank = SoundBankBuilder.build(switchID: initialSwitch, customPack: initialCustom)
         self.engine = KeysAudioEngine(initialBank: bank)
     }
@@ -169,7 +182,7 @@ final class KeysController {
             if let spec = SwitchCatalog.resolve(requested) {
                 slug = spec.slug
                 if slug != settings.activeSwitch {
-                    tempBank = SoundBankBuilder.synthesize(spec: spec)
+                    tempBank = SoundBankBuilder.build(switchID: slug, customPack: nil)
                 }
             } else if let custom = store.listCustomPacks().first(where: { $0.id == norm || SwitchCatalog.normalize($0.name) == norm }) {
                 slug = custom.id
@@ -202,14 +215,14 @@ final class KeysController {
                 let zone = KeyboardLayout.classify(keyCode: code)
                 let pan = KeyboardLayout.spatialPan(keyCode: code)
                 DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + delay) {
-                    audio.triggerKey(zone: zone, isDown: true, pan: pan, volume: volume, pitchVariation: pitchVar, spatial: spatial)
+                    audio.triggerKey(keyCode: code, zone: zone, isDown: true, pan: pan, volume: volume, pitchVariation: pitchVar, spatial: spatial)
                 }
                 DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + delay + 0.075) {
-                    audio.triggerKey(zone: zone, isDown: false, pan: pan, volume: volume, pitchVariation: pitchVar, spatial: spatial)
+                    audio.triggerKey(keyCode: code, zone: zone, isDown: false, pan: pan, volume: volume, pitchVariation: pitchVar, spatial: spatial)
                 }
             }
             if restoreNeeded {
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.05) { [weak self] in
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.25) { [weak self] in
                     guard let self, self.currentSettings().activeSwitch == previousSlug else { return }
                     let custom = packs.first { $0.id == previousSlug }
                     audio.updateBank(SoundBankBuilder.build(switchID: previousSlug, customPack: custom))
@@ -273,6 +286,7 @@ final class KeysController {
                 let zone = KeyboardLayout.classify(keyCode: code)
                 let pan = KeyboardLayout.spatialPan(keyCode: code)
                 self.engine.triggerKey(
+                    keyCode: code,
                     zone: zone,
                     isDown: isDown,
                     pan: pan,
@@ -321,7 +335,7 @@ private func describeReply() -> JSON {
                     "type": "object",
                     "properties": [
                         "enabled": ["type": "boolean", "description": "Turn Friday Keys keyboard sounds on or off."],
-                        "switch": ["type": "string", "description": "Switch slug or name: japanese-black, crystal-purple, oreo, cardboard, milky-yellow, super-red, cream, or a custom pack id."],
+                        "switch": ["type": "string", "description": "Switch slug or name: eg-oreo, eg-crystal-purple, cherrymx-black-pbt, cherrymx-red-abs, cherrymx-brown-pbt, cherrymx-blue-pbt, topre-purple-hybrid-pbt, or a custom pack id."],
                         "volume": ["type": "number", "description": "Volume from 0.0 to 1.0."],
                         "pitch_variation": ["type": "number", "description": "Pitch randomization intensity from 0.0 to 1.0."],
                         "spatial_audio": ["type": "boolean", "description": "Pan key sounds left-to-right across the keyboard."],

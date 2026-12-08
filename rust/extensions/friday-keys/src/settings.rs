@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::packs::{CustomPackInfo, PackError, import_pack, list_custom_packs};
-use crate::profiles::DEFAULT_SLUG;
+use crate::profiles::{DEFAULT_SLUG, resolve_switch};
 
 const fn default_true() -> bool {
     true
@@ -83,6 +83,14 @@ impl Default for KeysSettings {
 }
 
 impl KeysSettings {
+    pub fn migrate_legacy_switch(&mut self) {
+        if let Some(profile) = resolve_switch(&self.active_switch)
+            && self.active_switch != profile.slug
+        {
+            self.active_switch = profile.slug.to_owned();
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or_else(|_| json!({}))
     }
@@ -175,7 +183,8 @@ impl SettingsStore {
         if let Err(err) = fs::create_dir_all(&packs_dir) {
             eprintln!("friday-keys: failed to create {}: {err}", packs_dir.display());
         }
-        let settings = read_json::<KeysSettings>(&settings_path).unwrap_or_default();
+        let mut settings = read_json::<KeysSettings>(&settings_path).unwrap_or_default();
+        settings.migrate_legacy_switch();
         let mut stats = read_json::<KeysStats>(&stats_path).unwrap_or_default();
         stats.rollover_if_needed();
         Self {
@@ -189,7 +198,8 @@ impl SettingsStore {
     }
 
     pub fn reload(&mut self) {
-        if let Some(loaded) = read_json::<KeysSettings>(&self.settings_path) {
+        if let Some(mut loaded) = read_json::<KeysSettings>(&self.settings_path) {
+            loaded.migrate_legacy_switch();
             self.settings = loaded;
         }
         if let Some(mut loaded) = read_json::<KeysStats>(&self.stats_path) {

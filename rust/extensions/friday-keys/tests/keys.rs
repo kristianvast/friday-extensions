@@ -6,10 +6,13 @@ use std::sync::Mutex;
 use friday_ext_common::manifest::{load_manifest, verify_matches_manifest};
 use friday_ext_keys::KeysPlugin;
 use friday_ext_keys::dsp::{
-    SAMPLE_RATE_F32, StereoRenderParams, render_stereo_clip, spectral_centroid_hz, synthesize_bank,
+    SAMPLE_RATE_F32, StereoRenderParams, load_embedded_bank, render_stereo_clip,
+    spectral_centroid_hz,
 };
 use friday_ext_keys::packs::{PackError, parse_wav_mono_48k};
-use friday_ext_keys::profiles::{BUILT_IN, KeyZone, resolve_builtin, spatial_pan_key};
+use friday_ext_keys::profiles::{
+    BUILT_IN, DEFAULT_SLUG, KeyZone, resolve_switch, spatial_pan_key,
+};
 use friday_plugin_abi::Plugin;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -23,6 +26,10 @@ fn repo_root() -> Result<&'static Path, Box<dyn std::error::Error>> {
         .ancestors()
         .nth(3)
         .ok_or_else(|| "missing workspace root".into())
+}
+
+fn peak_abs(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0_f32, |acc, &v| acc.max(v.abs()))
 }
 
 fn make_pcm16_wav(sample_rate: u32, channels: u16, freq_hz: f32, frames: usize) -> Vec<u8> {
@@ -72,44 +79,74 @@ fn describe_matches_manifest() -> TestResult {
 }
 
 #[test]
-fn all_seven_switches_synthesize_distinct_audio() -> TestResult {
+fn all_seven_embedded_klk1_packs_decode_distinct_audio() -> TestResult {
     assert_eq!(BUILT_IN.len(), 7);
+    assert_eq!(DEFAULT_SLUG, "eg-oreo");
     let mut alpha_centroids = std::collections::BTreeMap::new();
-    let mut space_centroids = std::collections::BTreeMap::new();
 
-    for spec in &BUILT_IN {
-        let bank = synthesize_bank(spec);
+    for profile in &BUILT_IN {
+        let bank = load_embedded_bank(profile)?;
+        assert_eq!(bank.switch_id, profile.slug);
+        assert!(!bank.custom);
+
+        for zone in KeyZone::ALL {
+            let down = bank
+                .clip_for(zone, true, 0)
+                .ok_or("missing zone down clip")?;
+            let up = bank
+                .clip_for(zone, false, 0)
+                .ok_or("missing zone up clip")?;
+            assert!(
+                down.len() >= 1_000,
+                "{} {} down clip too short: {}",
+                profile.slug,
+                zone.as_str(),
+                down.len()
+            );
+            assert!(
+                up.len() >= 1_000,
+                "{} {} up clip too short: {}",
+                profile.slug,
+                zone.as_str(),
+                up.len()
+            );
+            assert!(
+                peak_abs(down) > 0.005,
+                "{} {} down clip is silent",
+                profile.slug,
+                zone.as_str()
+            );
+            assert!(
+                peak_abs(up) > 0.005,
+                "{} {} up clip is silent",
+                profile.slug,
+                zone.as_str()
+            );
+        }
+
+        let mouse_down = bank.mouse_down_clip().ok_or("missing mouse down clip")?;
+        let mouse_up = bank.mouse_up_clip().ok_or("missing mouse up clip")?;
+        let scroll = bank.scroll_tick_clip().ok_or("missing scroll tick clip")?;
+        assert!(peak_abs(mouse_down) > 0.1, "mouse down clip silent");
+        assert!(peak_abs(mouse_up) > 0.1, "mouse up clip silent");
+        assert!(peak_abs(scroll) > 0.1, "scroll tick clip silent");
+
         let alpha = bank
-            .clip_for(KeyZone::Alpha, true, 1)
+            .clip_for(KeyZone::Alpha, true, 0)
             .ok_or("missing alpha clip")?;
-        let space = bank
-            .clip_for(KeyZone::Space, true, 1)
-            .ok_or("missing space clip")?;
-        let alpha_peak = alpha.iter().fold(0.0_f32, |acc, &v| acc.max(v.abs()));
-        let space_peak = space.iter().fold(0.0_f32, |acc, &v| acc.max(v.abs()));
-        assert!(alpha_peak > 0.1, "{} alpha clip is silent", spec.slug);
-        assert!(space_peak > 0.1, "{} space clip is silent", spec.slug);
-        alpha_centroids.insert(spec.slug, spectral_centroid_hz(alpha, SAMPLE_RATE_F32));
-        space_centroids.insert(spec.slug, spectral_centroid_hz(space, SAMPLE_RATE_F32));
+        alpha_centroids.insert(profile.slug, spectral_centroid_hz(alpha, SAMPLE_RATE_F32));
     }
 
-    let jb = *alpha_centroids.get("japanese-black").ok_or("missing jb")?;
-    let sr = *alpha_centroids.get("super-red").ok_or("missing sr")?;
-    let my = *alpha_centroids.get("milky-yellow").ok_or("missing my")?;
-    assert!(jb > sr, "expected japanese-black ({jb}) > super-red ({sr})");
+    let blue = *alpha_centroids
+        .get("cherrymx-blue-pbt")
+        .ok_or("missing cherrymx-blue-pbt")?;
+    let topre = *alpha_centroids
+        .get("topre-purple-hybrid-pbt")
+        .ok_or("missing topre-purple-hybrid-pbt")?;
     assert!(
-        jb > my,
-        "expected japanese-black ({jb}) > milky-yellow ({my})"
+        blue > topre,
+        "expected cherrymx-blue-pbt ({blue}) brighter than topre-purple-hybrid-pbt ({topre})"
     );
-
-    for slug in ["cardboard", "super-red"] {
-        let alpha_c = *alpha_centroids.get(slug).ok_or("missing alpha centroid")?;
-        let space_c = *space_centroids.get(slug).ok_or("missing space centroid")?;
-        assert!(
-            space_c < alpha_c,
-            "expected {slug} space ({space_c}) deeper than alpha ({alpha_c})"
-        );
-    }
     Ok(())
 }
 
@@ -169,10 +206,10 @@ fn spatial_pan_maps_left_center_right_and_balances_stereo() -> TestResult {
     assert!(center_pan.abs() < 0.05, "center pan={center_pan}");
     assert!(right_pan > 0.3, "right pan={right_pan}");
 
-    let spec = resolve_builtin("japanese-black").ok_or("missing default switch")?;
-    let bank = synthesize_bank(spec);
+    let profile = resolve_switch("eg-oreo").ok_or("missing default switch")?;
+    let bank = load_embedded_bank(profile)?;
     let mono = bank
-        .clip_for(KeyZone::Alpha, true, 1)
+        .clip_for(KeyZone::Alpha, true, 0)
         .ok_or("missing clip")?;
 
     let left_stereo = render_stereo_clip(
@@ -205,6 +242,37 @@ fn spatial_pan_maps_left_center_right_and_balances_stereo() -> TestResult {
     assert!(
         right_r > right_l,
         "right pan should favor R ({right_r} vs {right_l})"
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_slugs_resolve_and_migrate_persisted_settings() -> TestResult {
+    let legacy_map = [
+        ("japanese-black", "cherrymx-black-pbt"),
+        ("crystal-purple", "eg-crystal-purple"),
+        ("oreo", "eg-oreo"),
+        ("super-red", "cherrymx-red-abs"),
+        ("cardboard", "cherrymx-brown-pbt"),
+        ("milky-yellow", "topre-purple-hybrid-pbt"),
+        ("cream", "topre-purple-hybrid-pbt"),
+    ];
+    for (legacy, canonical) in legacy_map {
+        let resolved = resolve_switch(legacy).ok_or("missing legacy switch")?;
+        assert_eq!(resolved.slug, canonical, "legacy '{legacy}' mismatch");
+    }
+
+    let home = TempDir::new()?;
+    fs::write(
+        home.path().join("settings.json"),
+        serde_json::to_string_pretty(&json!({ "switch": "japanese-black", "volume": 0.5 }))?,
+    )?;
+    let plugin = KeysPlugin::with_home(home.path().to_path_buf());
+    assert_eq!(plugin.load("lease-legacy"), json!({ "ok": true }));
+    let status = plugin.call("keys_status", json!({}), false);
+    assert_eq!(
+        status.pointer("/settings/switch"),
+        Some(&json!("cherrymx-black-pbt"))
     );
     Ok(())
 }
@@ -269,13 +337,14 @@ fn lifecycle_voice_sleep_persistence_unknown_switch_and_stats_reset() -> TestRes
         false,
     );
     assert_eq!(configured.get("ok"), Some(&json!(true)));
+    assert_eq!(configured.get("active_switch"), Some(&json!("eg-oreo")));
     let _ = plugin.call("keys_preview", json!({ "text": "abc" }), false);
     assert_eq!(plugin.unload(), json!({}));
 
     let reloaded = KeysPlugin::new();
     assert_eq!(reloaded.load("lease-2"), json!({ "ok": true }));
     let status = reloaded.call("keys_status", json!({}), false);
-    assert_eq!(status.pointer("/settings/switch"), Some(&json!("oreo")));
+    assert_eq!(status.pointer("/settings/switch"), Some(&json!("eg-oreo")));
     assert_eq!(status.pointer("/settings/volume"), Some(&json!(0.6)));
     assert_eq!(
         status.pointer("/settings/spatial_audio"),

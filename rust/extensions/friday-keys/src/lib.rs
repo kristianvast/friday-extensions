@@ -21,7 +21,7 @@ use crate::runtime::{KeysRuntime, build_bank};
 use crate::settings::SettingsStore;
 use crate::tools::{apply_setting_fields, render_preview_sequence, tool_specs};
 
-const INSTRUCTIONS: &str = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Japanese Black, Crystal Purple, Oreo, Cardboard, Milky Yellow, Super Red, Cream, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state.";
+const INSTRUCTIONS: &str = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state.";
 
 #[derive(Debug)]
 pub struct KeysPlugin {
@@ -130,7 +130,7 @@ impl KeysPlugin {
         let rt = self.lock_runtime();
         let mut switches: Vec<Value> = BUILT_IN
             .iter()
-            .map(profiles::SwitchAcousticSpec::to_json)
+            .map(profiles::SwitchProfile::to_json)
             .collect();
         for pack in rt.store.list_custom_packs() {
             switches.push(pack.to_json());

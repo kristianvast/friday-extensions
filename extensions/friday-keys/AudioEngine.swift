@@ -76,14 +76,14 @@ final class KeysAudioEngine {
         stopLocked()
     }
 
-    func triggerKey(zone: KeyZone, isDown: Bool, pan: Float, volume: Float, pitchVariation: Float, spatial: Bool) {
+    func triggerKey(keyCode: Int64, zone: KeyZone, isDown: Bool, pan: Float, volume: Float, pitchVariation: Float, spatial: Bool) {
         os_unfair_lock_lock(&lock)
         prng ^= prng << 13
         prng ^= prng >> 7
         prng ^= prng << 17
         let seed = prng
         let bank = bankSlots[activeSlot]
-        let clipIdx = bank.randomClipIndex(zone: zone, isDown: isDown, seed: seed)
+        let clipIdx = bank.clipIndex(zone: zone, isDown: isDown, keyCode: keyCode, seed: seed)
         spawnLocked(
             slot: activeSlot,
             clipIndex: clipIdx,
@@ -138,9 +138,9 @@ final class KeysAudioEngine {
 
         let pitchUnit = (Float((seed >> 16) & 0xFFFF) / 32767.5) - 1.0
         let gainUnit = (Float((seed >> 32) & 0xFFFF) / 32767.5) - 1.0
-        let maxShift = max(0, min(0.18, pitchVariation * 0.09))
+        let maxShift = max(0, min(0.08, pitchVariation * 0.045))
         let rate = Double(1.0 + pitchUnit * maxShift)
-        let humanizedVol = clampedVol * (1.0 + gainUnit * 0.06)
+        let humanizedVol = clampedVol * (1.0 + gainUnit * 0.05)
 
         let clampedPan = max(-0.85, min(0.85, pan))
         let angle = (clampedPan + 1.0) * Float.pi * 0.25

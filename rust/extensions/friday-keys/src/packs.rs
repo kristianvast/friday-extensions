@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::dsp::{SoundBank, SoundClip, render_mouse, render_scroll_tick};
-use crate::profiles::{KeyZone, normalize_slug, resolve_builtin};
+use crate::dsp::{MouseClips, SoundBank, SoundClip, load_embedded_mouse_clips};
+use crate::profiles::{KeyZone, normalize_slug, resolve_switch};
 pub use crate::wav::{PackError, parse_wav_mono_48k};
 
 #[derive(Debug, Clone)]
@@ -98,7 +98,7 @@ pub fn import_pack(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&fallback_name);
     let pack_id = normalize_slug(chosen);
-    if pack_id.is_empty() || resolve_builtin(&pack_id).is_some() {
+    if pack_id.is_empty() || resolve_switch(&pack_id).is_some() {
         return Err(PackError::InvalidId(format!(
             "Pack id '{pack_id}' is empty or collides with a built-in switch."
         )));
@@ -184,27 +184,27 @@ pub fn load_custom_pack_bank(pack: &CustomPackInfo) -> Result<SoundBank, PackErr
         }
     }
 
+    let mouse = load_embedded_mouse_clips().unwrap_or(MouseClips {
+        down: Vec::new(),
+        up: Vec::new(),
+        scroll: Vec::new(),
+    });
+
     let mouse_down_index = clips.len();
     clips.push(SoundClip {
         samples: named
             .get("mouse-down")
             .or_else(|| named.get("mouse"))
             .cloned()
-            .unwrap_or_else(|| render_mouse(true)),
+            .unwrap_or(mouse.down),
     });
     let mouse_up_index = clips.len();
     clips.push(SoundClip {
-        samples: named
-            .get("mouse-up")
-            .cloned()
-            .unwrap_or_else(|| render_mouse(false)),
+        samples: named.get("mouse-up").cloned().unwrap_or(mouse.up),
     });
     let scroll_tick_index = clips.len();
     clips.push(SoundClip {
-        samples: named
-            .get("scroll")
-            .cloned()
-            .unwrap_or_else(render_scroll_tick),
+        samples: named.get("scroll").cloned().unwrap_or(mouse.scroll),
     });
 
     Ok(SoundBank {

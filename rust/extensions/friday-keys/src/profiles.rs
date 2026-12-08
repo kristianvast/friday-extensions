@@ -26,6 +26,19 @@ impl KeyZone {
         Self::Function,
     ];
 
+    pub const fn from_u8(id: u8) -> Option<Self> {
+        match id {
+            0 => Some(Self::Alpha),
+            1 => Some(Self::Space),
+            2 => Some(Self::Enter),
+            3 => Some(Self::Backspace),
+            4 => Some(Self::Modifier),
+            5 => Some(Self::Numpad),
+            6 => Some(Self::Function),
+            _ => None,
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Alpha => "alpha",
@@ -52,7 +65,7 @@ impl KeyZone {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct SwitchAcousticSpec {
+pub struct SwitchProfile {
     pub slug: &'static str,
     pub brand: &'static str,
     pub name: &'static str,
@@ -60,27 +73,10 @@ pub struct SwitchAcousticSpec {
     pub colors: [&'static str; 2],
     pub is_new: bool,
     pub is_tactile: bool,
-    pub sub_hz: f64,
-    pub sub_gain: f64,
-    pub body_hz: f64,
-    pub body_q: f64,
-    pub body_gain: f64,
-    pub presence_hz: f64,
-    pub presence_q: f64,
-    pub presence_gain: f64,
-    pub air_hz: f64,
-    pub air_gain: f64,
-    pub down_decay_ms: f64,
-    pub up_decay_ms: f64,
-    pub up_centroid_ratio: f64,
-    pub up_gain_ratio: f64,
-    pub click_burst_ms: f64,
-    pub transient_sharpness: f64,
-    pub space_resonance_hz: f64,
-    pub enter_decay_scale: f64,
+    pub aliases: &'static [&'static str],
 }
 
-impl SwitchAcousticSpec {
+impl SwitchProfile {
     pub fn full_name(&self) -> String {
         format!("{} {}", self.brand, self.name)
     }
@@ -104,16 +100,19 @@ pub fn normalize_slug(raw: &str) -> String {
     raw.trim().to_ascii_lowercase().replace(['_', ' '], "-")
 }
 
-pub fn resolve_builtin(query: &str) -> Option<&'static SwitchAcousticSpec> {
+pub fn resolve_switch(query: &str) -> Option<&'static SwitchProfile> {
     let norm = normalize_slug(query);
     if norm.is_empty() {
         return None;
     }
-    BUILT_IN.iter().find(|spec| {
-        spec.slug == norm
-            || normalize_slug(spec.name) == norm
-            || normalize_slug(&spec.full_name()) == norm
-            || (norm.len() >= 3 && normalize_slug(spec.name).contains(&norm))
+    BUILT_IN.iter().find(|profile| {
+        let norm_name = normalize_slug(profile.name);
+        let norm_full = normalize_slug(&profile.full_name());
+        profile.slug == norm
+            || norm_name == norm
+            || norm_full == norm
+            || profile.aliases.contains(&norm.as_str())
+            || (norm.len() >= 3 && (norm_name.contains(&norm) || norm_full.contains(&norm)))
     })
 }
 

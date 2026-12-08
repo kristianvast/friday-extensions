@@ -1,16 +1,28 @@
 import Foundation
 
-enum KeyZone: String, CaseIterable {
-    case alpha
-    case space
-    case enter
-    case backspace
-    case modifier
-    case numpad
-    case function
+enum KeyZone: UInt8, CaseIterable {
+    case alpha = 0
+    case space = 1
+    case enter = 2
+    case backspace = 3
+    case modifier = 4
+    case numpad = 5
+    case function = 6
+
+    var name: String {
+        switch self {
+        case .alpha: return "alpha"
+        case .space: return "space"
+        case .enter: return "enter"
+        case .backspace: return "backspace"
+        case .modifier: return "modifier"
+        case .numpad: return "numpad"
+        case .function: return "function"
+        }
+    }
 }
 
-struct SwitchAcousticSpec {
+struct SwitchProfile {
     let slug: String
     let brand: String
     let name: String
@@ -18,26 +30,7 @@ struct SwitchAcousticSpec {
     let colors: [String]
     let isNew: Bool
     let isTactile: Bool
-
-    let subHz: Double
-    let subGain: Double
-    let bodyHz: Double
-    let bodyQ: Double
-    let bodyGain: Double
-    let presenceHz: Double
-    let presenceQ: Double
-    let presenceGain: Double
-    let airHz: Double
-    let airGain: Double
-
-    let downDecayMs: Double
-    let upDecayMs: Double
-    let upCentroidRatio: Double
-    let upGainRatio: Double
-    let clickBurstMs: Double
-    let transientSharpness: Double
-    let spaceResonanceHz: Double
-    let enterDecayScale: Double
+    let aliases: [String]
 
     var fullName: String { "\(brand) \(name)" }
 
@@ -57,137 +50,89 @@ struct SwitchAcousticSpec {
 }
 
 enum SwitchCatalog {
-    static let defaultSlug = "japanese-black"
+    static let defaultSlug = "eg-oreo"
 
-    static let builtIn: [SwitchAcousticSpec] = [
-        SwitchAcousticSpec(
-            slug: "japanese-black",
-            brand: "CherryMX",
-            name: "Japanese Black",
-            description: "Crisp, tight linear clack with bright top-end snap and fast decay.",
-            colors: ["#878078", "#44403c"],
-            isNew: false,
-            isTactile: false,
-            subHz: 175, subGain: 0.14,
-            bodyHz: 1450, bodyQ: 2.2, bodyGain: 0.42,
-            presenceHz: 3150, presenceQ: 2.8, presenceGain: 0.95,
-            airHz: 8400, airGain: 0.58,
-            downDecayMs: 14, upDecayMs: 11,
-            upCentroidRatio: 0.62, upGainRatio: 0.58,
-            clickBurstMs: 1.6, transientSharpness: 0.92,
-            spaceResonanceHz: 310, enterDecayScale: 1.45
-        ),
-        SwitchAcousticSpec(
-            slug: "crystal-purple",
-            brand: "Everglide",
-            name: "Crystal Purple",
-            description: "Snappy tactile switch with sparkling highs and a crisp, pronounced upstroke.",
-            colors: ["#f1acfb", "#e879f9"],
-            isNew: false,
-            isTactile: true,
-            subHz: 155, subGain: 0.36,
-            bodyHz: 1280, bodyQ: 2.0, bodyGain: 0.46,
-            presenceHz: 3400, presenceQ: 2.6, presenceGain: 0.72,
-            airHz: 7200, airGain: 0.76,
-            downDecayMs: 22, upDecayMs: 17,
-            upCentroidRatio: 0.70, upGainRatio: 0.92,
-            clickBurstMs: 2.1, transientSharpness: 0.88,
-            spaceResonanceHz: 290, enterDecayScale: 1.40
-        ),
-        SwitchAcousticSpec(
-            slug: "oreo",
+    static let builtIn: [SwitchProfile] = [
+        SwitchProfile(
+            slug: "eg-oreo",
             brand: "Everglide",
             name: "Oreo",
-            description: "Deep sub-thock bottom-out paired with a sharp tactile clack and resonant enter.",
+            description: "Deep tactile thock paired with a crisp, clean clack (real studio recording).",
             colors: ["#b2ada9", "#78716c"],
             isNew: false,
             isTactile: true,
-            subHz: 148, subGain: 0.88,
-            bodyHz: 1180, bodyQ: 2.4, bodyGain: 0.45,
-            presenceHz: 2950, presenceQ: 3.1, presenceGain: 0.98,
-            airHz: 5600, airGain: 0.34,
-            downDecayMs: 26, upDecayMs: 14,
-            upCentroidRatio: 1.32, upGainRatio: 0.86,
-            clickBurstMs: 2.3, transientSharpness: 0.85,
-            spaceResonanceHz: 235, enterDecayScale: 1.85
+            aliases: ["oreo", "everglide-oreo"]
         ),
-        SwitchAcousticSpec(
-            slug: "cardboard",
-            brand: "Flurples",
-            name: "Cardboard",
-            description: "Warm, poppy hollow thock with papery midrange bounce and deep spacebar.",
-            colors: ["#f7baa1", "#f28c61"],
+        SwitchProfile(
+            slug: "eg-crystal-purple",
+            brand: "Everglide",
+            name: "Crystal Purple",
+            description: "Snappy tactile switch with bright top-end and pronounced upstroke (real studio recording).",
+            colors: ["#f1acfb", "#e879f9"],
+            isNew: false,
+            isTactile: true,
+            aliases: ["crystal-purple", "purple", "everglide-crystal-purple"]
+        ),
+        SwitchProfile(
+            slug: "cherrymx-black-pbt",
+            brand: "CherryMX",
+            name: "Black PBT",
+            description: "Classic heavy linear switch on thick PBT keycaps (real studio recording).",
+            colors: ["#878078", "#44403c"],
             isNew: false,
             isTactile: false,
-            subHz: 195, subGain: 0.56,
-            bodyHz: 420, bodyQ: 1.8, bodyGain: 0.68,
-            presenceHz: 2650, presenceQ: 2.3, presenceGain: 0.84,
-            airHz: 5100, airGain: 0.22,
-            downDecayMs: 30, upDecayMs: 22,
-            upCentroidRatio: 0.82, upGainRatio: 0.62,
-            clickBurstMs: 2.6, transientSharpness: 0.72,
-            spaceResonanceHz: 185, enterDecayScale: 1.35
+            aliases: ["japanese-black", "black", "cherrymx-black", "cherry-black"]
         ),
-        SwitchAcousticSpec(
-            slug: "milky-yellow",
-            brand: "Gateron",
-            name: "Milky Yellow",
-            description: "Creamy, warm, low-pitched linear favorite with muted highs and lively top-out.",
-            colors: ["#fef6d7", "#fde481"],
-            isNew: false,
-            isTactile: false,
-            subHz: 158, subGain: 0.82,
-            bodyHz: 390, bodyQ: 1.9, bodyGain: 0.76,
-            presenceHz: 1480, presenceQ: 2.0, presenceGain: 0.42,
-            airHz: 3400, airGain: 0.14,
-            downDecayMs: 24, upDecayMs: 18,
-            upCentroidRatio: 1.48, upGainRatio: 1.05,
-            clickBurstMs: 2.8, transientSharpness: 0.58,
-            spaceResonanceHz: 240, enterDecayScale: 1.45
-        ),
-        SwitchAcousticSpec(
-            slug: "super-red",
-            brand: "Keychron",
-            name: "Super Red",
-            description: "Muted, deep, pillowy linear with soft low-mid body and minimal treble.",
+        SwitchProfile(
+            slug: "cherrymx-red-abs",
+            brand: "CherryMX",
+            name: "Red ABS",
+            description: "Smooth, light linear switch with crisp ABS keycap resonance (real studio recording).",
             colors: ["#fb7185", "#e11d48"],
             isNew: true,
             isTactile: false,
-            subHz: 145, subGain: 0.92,
-            bodyHz: 710, bodyQ: 1.7, bodyGain: 0.74,
-            presenceHz: 1350, presenceQ: 1.8, presenceGain: 0.36,
-            airHz: 2800, airGain: 0.08,
-            downDecayMs: 28, upDecayMs: 16,
-            upCentroidRatio: 1.05, upGainRatio: 0.72,
-            clickBurstMs: 3.1, transientSharpness: 0.48,
-            spaceResonanceHz: 175, enterDecayScale: 1.50
+            aliases: ["super-red", "red", "cherrymx-red", "cherry-red"]
         ),
-        SwitchAcousticSpec(
-            slug: "cream",
-            brand: "NovelKeys",
-            name: "Cream",
-            description: "Signature marbly POM-on-POM mid-range clack with dry, focused woody snap.",
-            colors: ["#fff3e6", "#fecf9a"],
+        SwitchProfile(
+            slug: "cherrymx-brown-pbt",
+            brand: "CherryMX",
+            name: "Brown PBT",
+            description: "Balanced tactile daily driver with warm PBT keycap body (real studio recording).",
+            colors: ["#d6a374", "#8c5a32"],
             isNew: false,
-            isTactile: false,
-            subHz: 210, subGain: 0.16,
-            bodyHz: 1580, bodyQ: 3.2, bodyGain: 0.88,
-            presenceHz: 2850, presenceQ: 3.0, presenceGain: 0.94,
-            airHz: 5200, airGain: 0.16,
-            downDecayMs: 22, upDecayMs: 16,
-            upCentroidRatio: 0.68, upGainRatio: 0.48,
-            clickBurstMs: 1.9, transientSharpness: 0.84,
-            spaceResonanceHz: 320, enterDecayScale: 1.38
+            isTactile: true,
+            aliases: ["brown", "cardboard", "cherrymx-brown", "cherry-brown"]
+        ),
+        SwitchProfile(
+            slug: "cherrymx-blue-pbt",
+            brand: "CherryMX",
+            name: "Blue PBT",
+            description: "Crisp click-jacket mechanical switch with unmistakable tactile snap (real studio recording).",
+            colors: ["#7dd3fc", "#0284c7"],
+            isNew: false,
+            isTactile: true,
+            aliases: ["blue", "clicky", "cherrymx-blue", "cherry-blue"]
+        ),
+        SwitchProfile(
+            slug: "topre-purple-hybrid-pbt",
+            brand: "Topre",
+            name: "Purple Hybrid",
+            description: "Silenced electro-capacitive thock on PBT keycaps — deep, creamy, and muted (real studio recording).",
+            colors: ["#ddd6fe", "#7c3aed"],
+            isNew: false,
+            isTactile: true,
+            aliases: ["topre", "milky-yellow", "cream", "topre-purple", "topre-hybrid"]
         )
     ]
 
-    static func resolve(_ query: String) -> SwitchAcousticSpec? {
+    static func resolve(_ query: String) -> SwitchProfile? {
         let norm = normalize(query)
         return builtIn.first {
             $0.slug == norm
                 || normalize($0.name) == norm
                 || normalize($0.fullName) == norm
-                || normalize($0.name).contains(norm) && norm.count >= 3
+                || $0.aliases.contains(norm)
+                || (norm.count >= 3 && (normalize($0.name).contains(norm) || normalize($0.fullName).contains(norm)))
         }
     }
 
