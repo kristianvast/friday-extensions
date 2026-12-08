@@ -46,6 +46,10 @@ elif [ -d "assets/yolo11n-pose.mlpackage" ]; then
     xcrun coremlcompiler compile "assets/yolo11n-pose.mlpackage" "$APP/Contents/Resources"
 fi
 
+if [ -d "assets/avatars" ]; then
+    mkdir -p "$APP/Contents/Resources/avatars"
+    cp assets/avatars/*.usdz "$APP/Contents/Resources/avatars/"
+fi
 if [ -f "assets/JustDanceDancer.usdz" ]; then
     cp "assets/JustDanceDancer.usdz" "$APP/Contents/Resources/"
 fi

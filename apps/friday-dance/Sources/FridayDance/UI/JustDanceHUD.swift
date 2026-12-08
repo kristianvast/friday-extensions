@@ -26,18 +26,44 @@ public struct CameraPreviewView: NSViewRepresentable {
     }
 }
 
+public struct StageVideoBackgroundView: NSViewRepresentable {
+    public let player: AVPlayer
+
+    public func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        let layer = AVPlayerLayer(player: player)
+        layer.videoGravity = .resizeAspectFill
+        layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer?.addSublayer(layer)
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        if let layer = nsView.layer?.sublayers?.first as? AVPlayerLayer {
+            if layer.player !== player {
+                layer.player = player
+            }
+            layer.frame = nsView.bounds
+        }
+    }
+}
+
 public struct StageSceneContainer: NSViewRepresentable {
     public let stage: DanceStageScene
+    public let transparent: Bool
 
     public func makeNSView(context: Context) -> SCNView {
         let view = SCNView()
+        view.wantsLayer = true
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
         view.allowsCameraControl = false
         view.antialiasingMode = .multisampling2X
         view.preferredFramesPerSecond = 60
         view.isPlaying = true
-        view.backgroundColor = NSColor(red: 0.04, green: 0.02, blue: 0.12, alpha: 1)
+        view.backgroundColor = transparent ? .clear : NSColor(red: 0.04, green: 0.02, blue: 0.12, alpha: 1)
+        view.layer?.isOpaque = !transparent
         return view
     }
 
@@ -46,6 +72,8 @@ public struct StageSceneContainer: NSViewRepresentable {
             nsView.scene = stage.scene
             nsView.pointOfView = stage.cameraNode
         }
+        nsView.backgroundColor = transparent ? .clear : NSColor(red: 0.04, green: 0.02, blue: 0.12, alpha: 1)
+        nsView.layer?.isOpaque = !transparent
     }
 }
 
@@ -64,7 +92,24 @@ public struct JustDanceStageView: View {
     public var body: some View {
         ZStack {
             if includeSceneBackground {
-                StageSceneContainer(stage: controller.stageScene)
+                if controller.hasVideoBackdrop, let player = controller.activeVideoPlayer {
+                    StageVideoBackgroundView(player: player)
+                        .ignoresSafeArea()
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(0.45),
+                            Color.clear,
+                            Color.clear,
+                            Color.black.opacity(0.58),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+
+                StageSceneContainer(stage: controller.stageScene, transparent: controller.hasVideoBackdrop)
                     .ignoresSafeArea()
             }
 
@@ -220,6 +265,7 @@ public struct JustDanceStageView: View {
             ForEach(controller.playerScores) { player in
                 if let popup = controller.activePopups.last(where: { $0.playerIndex == player.id }) {
                     RatingBadgeView(rating: popup.rating, accent: DancerStyle.player(player.id).neonColor)
+                        .id(popup.id)
                 } else {
                     Color.clear.frame(width: 140, height: 50)
                 }
@@ -442,6 +488,7 @@ public struct PlayerScoreCard: View {
 public struct RatingBadgeView: View {
     public let rating: MoveRating
     public let accent: Color
+    @State private var popped = false
 
     private var color: Color {
         switch rating {
@@ -456,14 +503,34 @@ public struct RatingBadgeView: View {
 
     public var body: some View {
         Text(rating.rawValue)
-            .font(.system(size: rating == .yeah ? 38 : 30, weight: .black, design: .rounded))
+            .font(.system(size: rating == .yeah ? 40 : 32, weight: .black, design: .rounded))
             .italic()
-            .foregroundStyle(color)
-            .shadow(color: color.opacity(0.85), radius: 10)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 5)
-            .background(Color.black.opacity(0.42), in: Capsule())
-            .overlay(Capsule().stroke(accent.opacity(0.55), lineWidth: 1.5))
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [.white, color],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .shadow(color: color.opacity(0.95), radius: 14)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.52), in: Capsule())
+            .overlay(Capsule().stroke(color.opacity(0.85), lineWidth: 2))
+            .overlay {
+                if rating == .yeah || rating == .perfect {
+                    Capsule()
+                        .stroke(color.opacity(popped ? 0.0 : 0.9), lineWidth: 4)
+                        .scaleEffect(popped ? 1.38 : 0.85)
+                        .animation(.easeOut(duration: 0.45), value: popped)
+                }
+            }
+            .scaleEffect(popped ? 1.0 : 0.45)
+            .onAppear {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
+                    popped = true
+                }
+            }
             .padding(6)
     }
 }
@@ -478,17 +545,23 @@ public struct PictogramTrackView: View {
         let currentTime = clock.time
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color.black.opacity(0.48))
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.68), Color(red: 0.08, green: 0.04, blue: 0.20).opacity(0.56)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .stroke(
                                 LinearGradient(
-                                    colors: [Color.cyan.opacity(0.7), Color(red: 1.0, green: 0.18, blue: 0.62).opacity(0.7)],
+                                    colors: [Color.cyan.opacity(0.85), Color(red: 1.0, green: 0.18, blue: 0.62).opacity(0.85)],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 ),
-                                lineWidth: 1.5
+                                lineWidth: 2
                             )
                     )
 
@@ -500,17 +573,19 @@ public struct PictogramTrackView: View {
                             endPoint: .bottom
                         )
                     )
-                    .frame(width: 4, height: geo.size.height - 14)
+                    .frame(width: 4, height: geo.size.height - 12)
+                    .shadow(color: .cyan.opacity(0.9), radius: 8)
                     .offset(x: 56)
 
-                ForEach(cues) { cue in
+                ForEach(Array(cues.enumerated()), id: \.element.id) { idx, cue in
                     let delta = cue.time - currentTime
                     let frac = max(0.0, min(1.05, delta / windowSeconds))
-                    let xPos = 66 + frac * (geo.size.width - 118)
-                    let isHit = abs(delta) < 0.35
-                    PictogramCard(cue: cue, isHit: isHit, aspect: aspect)
+                    let xPos = 68 + frac * (geo.size.width - 120)
+                    let isHit = abs(delta) < 0.32
+                    let prevPose: Pose2D? = idx > 0 ? cues[idx - 1].pose : nil
+                    PictogramCard(cue: cue, previousPose: prevPose, isHit: isHit, aspect: aspect)
                         .position(x: xPos, y: geo.size.height * 0.5)
-                        .scaleEffect(isHit ? 1.05 : 0.96)
+                        .scaleEffect(isHit ? 1.12 : 0.96)
                 }
             }
             .clipped()
@@ -520,22 +595,28 @@ public struct PictogramTrackView: View {
 
 public struct PictogramCard: View {
     public let cue: PictogramCue
+    public var previousPose: Pose2D? = nil
     public let isHit: Bool
     public var aspect: Double = 16.0 / 9.0
 
     public var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(cue.isGoldMove ? Color.yellow.opacity(0.22) : Color(red: 0.10, green: 0.08, blue: 0.25).opacity(0.9))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(cue.isGoldMove ? Color.yellow : (isHit ? Color.cyan : Color.white.opacity(0.32)), lineWidth: cue.isGoldMove || isHit ? 2.5 : 1.2)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    cue.isGoldMove
+                        ? LinearGradient(colors: [Color.yellow.opacity(0.32), Color.orange.opacity(0.20)], startPoint: .top, endPoint: .bottom)
+                        : LinearGradient(colors: [Color(red: 0.12, green: 0.08, blue: 0.30).opacity(0.92), Color.black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
                 )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(cue.isGoldMove ? Color.yellow : (isHit ? Color.cyan : Color.white.opacity(0.35)), lineWidth: cue.isGoldMove || isHit ? 2.5 : 1.3)
+                )
+                .shadow(color: cue.isGoldMove ? Color.yellow.opacity(0.55) : (isHit ? Color.cyan.opacity(0.55) : .clear), radius: 10)
 
             Canvas { ctx, size in
-                drawSilhouette(ctx: ctx, size: size, pose: cue.pose, isGold: cue.isGoldMove, aspect: aspect)
+                drawJustDancePictogram(ctx: ctx, size: size, pose: cue.pose, prev: previousPose, isGold: cue.isGoldMove, aspect: aspect)
             }
-            .padding(6)
+            .padding(5)
 
             if cue.isGoldMove {
                 VStack {
@@ -550,10 +631,10 @@ public struct PictogramCard: View {
                 .padding(.top, 4)
             }
         }
-        .frame(width: 78, height: 92)
+        .frame(width: 82, height: 96)
     }
 
-    private func drawSilhouette(ctx: GraphicsContext, size: CGSize, pose: Pose2D, isGold: Bool, aspect: Double) {
+    private func drawJustDancePictogram(ctx: GraphicsContext, size: CGSize, pose: Pose2D, prev: Pose2D?, isGold: Bool, aspect: Double) {
         let relevant: [JointName] = [
             .nose, .leftShoulder, .rightShoulder, .leftElbow, .rightElbow,
             .leftWrist, .rightWrist, .leftHip, .rightHip, .leftKnee, .rightKnee,
@@ -570,8 +651,8 @@ public struct PictogramCard: View {
         let maxX = scaled.map(\.1).max() ?? 1
         let minY = scaled.map(\.2).min() ?? -2
         let maxY = scaled.map(\.2).max() ?? 2
-        let spanX = max(1.6, maxX - minX)
-        let spanY = max(2.4, maxY - minY)
+        let spanX = max(1.8, maxX - minX)
+        let spanY = max(2.6, maxY - minY)
         let midX = (minX + maxX) * 0.5
         let midY = (minY + maxY) * 0.5
 
@@ -584,49 +665,79 @@ public struct PictogramCard: View {
         let cx = size.width * 0.5
         let cy = padTop + availH * 0.5
 
-        func pt(_ j: JointName) -> CGPoint? {
-            guard let v = pose[j], v.visibility >= 0.20 else { return nil }
+        func pt(_ p: Pose2D, _ j: JointName) -> CGPoint? {
+            guard let v = p[j], v.visibility >= 0.20 else { return nil }
             return CGPoint(
                 x: cx + CGFloat(v.x * xAspect - midX) * scale,
                 y: cy - CGFloat(v.y - midY) * scale
             )
         }
 
-        let bodyColor: Color = isGold ? Color(red: 1.0, green: 0.92, blue: 0.35) : .white
-        if let ls = pt(.leftShoulder), let rs = pt(.rightShoulder),
-           let lh = pt(.leftHip), let rh = pt(.rightHip) {
-            var torso = Path()
-            torso.move(to: ls)
-            torso.addLine(to: rs)
-            torso.addLine(to: rh)
-            torso.addLine(to: lh)
-            torso.closeSubpath()
-            ctx.fill(torso, with: .color(bodyColor.opacity(0.92)))
-        }
+        let outlineColor: Color = isGold ? Color.orange : Color.cyan
+        let bodyColor: Color = isGold ? Color(red: 1.0, green: 0.94, blue: 0.45) : .white
 
-        let bones: [(JointName, JointName)] = [
-            (.leftShoulder, .leftElbow), (.leftElbow, .leftWrist),
-            (.rightShoulder, .rightElbow), (.rightElbow, .rightWrist),
-            (.leftHip, .leftKnee), (.leftKnee, .leftAnkle),
-            (.rightHip, .rightKnee), (.rightKnee, .rightAnkle),
+        let bones: [(JointName, JointName, CGFloat)] = [
+            (.leftShoulder, .leftElbow, 6.2), (.leftElbow, .leftWrist, 5.2),
+            (.rightShoulder, .rightElbow, 6.2), (.rightElbow, .rightWrist, 5.2),
+            (.leftHip, .leftKnee, 7.2), (.leftKnee, .leftAnkle, 5.8),
+            (.rightHip, .rightKnee, 7.2), (.rightKnee, .rightAnkle, 5.8),
         ]
 
-        for (a, b) in bones {
-            guard let pa = pt(a), let pb = pt(b) else { continue }
+        for (a, b, w) in bones {
+            guard let pa = pt(pose, a), let pb = pt(pose, b) else { continue }
             var path = Path()
-            path.move(to: pa)
-            path.addLine(to: pb)
-            ctx.stroke(path, with: .color(bodyColor), style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
+            path.move(to: pa); path.addLine(to: pb)
+            ctx.stroke(path, with: .color(outlineColor.opacity(0.65)), style: StrokeStyle(lineWidth: w + 3.2, lineCap: .round))
         }
 
-        if let head = pt(.nose) {
-            ctx.fill(Path(ellipseIn: CGRect(x: head.x - 5.5, y: head.y - 5.5, width: 11, height: 11)), with: .color(bodyColor))
+        if let ls = pt(pose, .leftShoulder), let rs = pt(pose, .rightShoulder),
+           let lh = pt(pose, .leftHip), let rh = pt(pose, .rightHip) {
+            var torso = Path()
+            torso.move(to: ls); torso.addLine(to: rs); torso.addLine(to: rh); torso.addLine(to: lh)
+            torso.closeSubpath()
+            ctx.stroke(torso, with: .color(outlineColor.opacity(0.75)), style: StrokeStyle(lineWidth: 3.5, lineJoin: .round))
+            ctx.fill(torso, with: .color(bodyColor))
         }
-        if let rw = pt(.rightWrist) {
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: rw.x - 6, y: rw.y - 6, width: 12, height: 12)),
-                with: .color(isGold ? .yellow : Color(red: 1.0, green: 0.16, blue: 0.58))
-            )
+
+        for (a, b, w) in bones {
+            guard let pa = pt(pose, a), let pb = pt(pose, b) else { continue }
+            var path = Path()
+            path.move(to: pa); path.addLine(to: pb)
+            ctx.stroke(path, with: .color(bodyColor), style: StrokeStyle(lineWidth: w, lineCap: .round))
+        }
+
+        if let head = pt(pose, .nose) {
+            ctx.fill(Path(ellipseIn: CGRect(x: head.x - 7.5, y: head.y - 7.5, width: 15, height: 15)), with: .color(outlineColor.opacity(0.65)))
+            ctx.fill(Path(ellipseIn: CGRect(x: head.x - 6, y: head.y - 6, width: 12, height: 12)), with: .color(bodyColor))
+        }
+
+        if let prev, let p0 = pt(prev, .rightWrist), let p1 = pt(pose, .rightWrist) {
+            let dx = p1.x - p0.x
+            let dy = p1.y - p0.y
+            let dist = hypot(dx, dy)
+            if dist > 9 {
+                let arrowColor: Color = isGold ? .yellow : Color(red: 1.0, green: 0.22, blue: 0.65)
+                var arrow = Path()
+                arrow.move(to: p0)
+                let ctrl = CGPoint(x: (p0.x + p1.x) * 0.5 - dy * 0.22, y: (p0.y + p1.y) * 0.5 + dx * 0.22)
+                arrow.addQuadCurve(to: p1, control: ctrl)
+                ctx.stroke(arrow, with: .color(arrowColor), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+
+                let ang = atan2(p1.y - ctrl.y, p1.x - ctrl.x)
+                let headLen: CGFloat = 6.5
+                var tip = Path()
+                tip.move(to: p1)
+                tip.addLine(to: CGPoint(x: p1.x - cos(ang - 0.55) * headLen, y: p1.y - sin(ang - 0.55) * headLen))
+                tip.move(to: p1)
+                tip.addLine(to: CGPoint(x: p1.x - cos(ang + 0.55) * headLen, y: p1.y - sin(ang + 0.55) * headLen))
+                ctx.stroke(tip, with: .color(arrowColor), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+            }
+        }
+
+        if let rw = pt(pose, .rightWrist) {
+            let gloveCol: Color = isGold ? .yellow : Color(red: 1.0, green: 0.16, blue: 0.58)
+            ctx.fill(Path(ellipseIn: CGRect(x: rw.x - 8, y: rw.y - 8, width: 16, height: 16)), with: .color(gloveCol.opacity(0.38)))
+            ctx.fill(Path(ellipseIn: CGRect(x: rw.x - 5.5, y: rw.y - 5.5, width: 11, height: 11)), with: .color(gloveCol))
         }
     }
 }

@@ -9,26 +9,43 @@ public final class DanceStageScene {
     public let cameraNode: SCNNode
     public let coachRig: DancerRig
     public private(set) var playerRigs: [DancerRig] = []
+    public private(set) var videoBackdropMode: Bool = false
+    private let environmentRoot = SCNNode()
+    private let coachRoot = SCNNode()
     private var playerPads: [SCNNode] = []
+    private var hitWaveRings: [SCNNode] = []
     private var beatRings: [SCNNode] = []
     private var lightPillars: [SCNNode] = []
     private var spotLeft: SCNNode!
     private var spotRight: SCNNode!
     private var goldBurstNode: SCNNode!
     private var coachHaloRing: SCNNode!
-    private var baseCameraPos = SCNVector3(0, 1.65, 5.45)
+    private var baseCameraPos = SCNVector3(0, 1.55, 5.55)
     private var goldFlash: Float = 0
+    private var currentPlayerCount: Int = 2
 
     public init(playerCount: Int = 2) {
         self.scene = SCNScene()
         self.cameraNode = SCNNode()
         self.coachRig = DancerRig(style: .coach)
+        self.scene.rootNode.addChildNode(environmentRoot)
+        self.scene.rootNode.addChildNode(coachRoot)
 
         setupEnvironment()
         setupFloorAndGrid()
         setupLightPillarsAndBeams()
         setupCoach()
         configurePlayers(count: playerCount)
+    }
+
+    public func setVideoBackdropMode(_ enabled: Bool) {
+        videoBackdropMode = enabled
+        environmentRoot.isHidden = enabled
+        coachRoot.isHidden = enabled
+        scene.background.contents = enabled ? NSColor.clear : Self.makeBackdropGradient()
+        scene.fogStartDistance = enabled ? 40.0 : 9.0
+        scene.fogEndDistance = enabled ? 80.0 : 24.0
+        layoutPlayers()
     }
 
     private func setupEnvironment() {
@@ -107,7 +124,7 @@ public final class DanceStageScene {
         floorMat.metalness.contents = 0.35
         floor.materials = [floorMat]
         let floorNode = SCNNode(geometry: floor)
-        scene.rootNode.addChildNode(floorNode)
+        environmentRoot.addChildNode(floorNode)
 
         let gridMat = SCNMaterial()
         gridMat.diffuse.contents = NSColor(red: 0.35, green: 0.18, blue: 0.95, alpha: 0.45)
@@ -119,14 +136,14 @@ public final class DanceStageScene {
             line.materials = [gridMat]
             let n = SCNNode(geometry: line)
             n.position = SCNVector3(Float(i) * 0.85, 0.003, -2.0)
-            scene.rootNode.addChildNode(n)
+            environmentRoot.addChildNode(n)
         }
         for i in -8...4 {
             let line = SCNBox(width: 14.0, height: 0.004, length: 0.016, chamferRadius: 0)
             line.materials = [gridMat]
             let n = SCNNode(geometry: line)
             n.position = SCNVector3(0, 0.003, Float(i) * 0.95)
-            scene.rootNode.addChildNode(n)
+            environmentRoot.addChildNode(n)
         }
 
         let ringColors: [NSColor] = [
@@ -143,7 +160,7 @@ public final class DanceStageScene {
             torus.materials = [m]
             let node = SCNNode(geometry: torus)
             node.position = SCNVector3(0, 0.012, -1.05)
-            scene.rootNode.addChildNode(node)
+            environmentRoot.addChildNode(node)
             beatRings.append(node)
         }
     }
@@ -165,7 +182,7 @@ public final class DanceStageScene {
             cyl.materials = [m]
             let n = SCNNode(geometry: cyl)
             n.position = SCNVector3(x, 2.9, z)
-            scene.rootNode.addChildNode(n)
+            environmentRoot.addChildNode(n)
             lightPillars.append(n)
         }
 
@@ -178,7 +195,7 @@ public final class DanceStageScene {
         let archNode = SCNNode(geometry: arch)
         archNode.eulerAngles = SCNVector3(Float.pi / 2, 0, 0)
         archNode.position = SCNVector3(0, 1.5, -3.6)
-        scene.rootNode.addChildNode(archNode)
+        environmentRoot.addChildNode(archNode)
         lightPillars.append(archNode)
 
         goldBurstNode = SCNNode()
@@ -224,7 +241,7 @@ public final class DanceStageScene {
         podium.materials = [pMat]
         let podiumNode = SCNNode(geometry: podium)
         podiumNode.position = SCNVector3(0, 0.08, -1.05)
-        scene.rootNode.addChildNode(podiumNode)
+        coachRoot.addChildNode(podiumNode)
 
         let rim = SCNTorus(ringRadius: 0.83, pipeRadius: 0.028)
         let rimMat = SCNMaterial()
@@ -234,55 +251,87 @@ public final class DanceStageScene {
         rim.materials = [rimMat]
         coachHaloRing = SCNNode(geometry: rim)
         coachHaloRing.position = SCNVector3(0, 0.165, -1.05)
-        scene.rootNode.addChildNode(coachHaloRing)
+        coachRoot.addChildNode(coachHaloRing)
 
         coachRig.rootNode.position = SCNVector3(0, 0.16, -1.05)
-        coachRig.rootNode.scale = SCNVector3(1.12, 1.12, 1.12)
-        scene.rootNode.addChildNode(coachRig.rootNode)
+        coachRig.rootNode.scale = SCNVector3(1.10, 1.10, 1.10)
+        coachRoot.addChildNode(coachRig.rootNode)
     }
 
     public func configurePlayers(count: Int) {
         let clamped = max(1, min(4, count))
+        currentPlayerCount = clamped
         for rig in playerRigs { rig.rootNode.removeFromParentNode() }
         for pad in playerPads { pad.removeFromParentNode() }
+        for wave in hitWaveRings { wave.removeFromParentNode() }
         playerRigs.removeAll()
         playerPads.removeAll()
+        hitWaveRings.removeAll()
 
-        let layouts: [[SIMD3<Float>]] = [
+        for i in 0..<clamped {
+            let style = DancerStyle.player(i)
+            let rig = DancerRig(style: style)
+            scene.rootNode.addChildNode(rig.rootNode)
+            playerRigs.append(rig)
+
+            let pad = SCNTorus(ringRadius: 0.44, pipeRadius: 0.024)
+            let m = SCNMaterial()
+            m.diffuse.contents = style.neonNS
+            m.emission.contents = style.neonNS
+            m.emission.intensity = 1.75
+            pad.materials = [m]
+            let padNode = SCNNode(geometry: pad)
+            scene.rootNode.addChildNode(padNode)
+            playerPads.append(padNode)
+
+            let wave = SCNTorus(ringRadius: 0.44, pipeRadius: 0.018)
+            let wm = SCNMaterial()
+            wm.diffuse.contents = style.gloveNS
+            wm.emission.contents = style.gloveNS
+            wm.emission.intensity = 2.2
+            wm.blendMode = .add
+            wave.materials = [wm]
+            let waveNode = SCNNode(geometry: wave)
+            waveNode.opacity = 0
+            scene.rootNode.addChildNode(waveNode)
+            hitWaveRings.append(waveNode)
+        }
+        layoutPlayers()
+    }
+
+    private func layoutPlayers() {
+        let clamped = max(1, min(4, currentPlayerCount))
+        let stageLayouts: [[SIMD3<Float>]] = [
             [SIMD3(1.22, 0, 0.45)],
             [SIMD3(-1.38, 0, 0.42), SIMD3(1.38, 0, 0.42)],
             [SIMD3(-1.72, 0, 0.52), SIMD3(0.0, 0, 0.82), SIMD3(1.72, 0, 0.52)],
             [SIMD3(-2.05, 0, 0.48), SIMD3(-0.78, 0, 0.78), SIMD3(0.78, 0, 0.78), SIMD3(2.05, 0, 0.48)],
         ]
-        let coords = layouts[clamped - 1]
+        let videoLayouts: [[SIMD3<Float>]] = [
+            [SIMD3(1.80, -0.08, 0.85)],
+            [SIMD3(-1.90, -0.08, 0.85), SIMD3(1.90, -0.08, 0.85)],
+            [SIMD3(-2.15, -0.08, 0.80), SIMD3(1.42, -0.08, 1.05), SIMD3(2.30, -0.08, 0.78)],
+            [SIMD3(-2.28, -0.08, 0.72), SIMD3(-1.32, -0.08, 0.98), SIMD3(1.32, -0.08, 0.98), SIMD3(2.28, -0.08, 0.72)],
+        ]
+        let coords = (videoBackdropMode ? videoLayouts : stageLayouts)[clamped - 1]
+        let s: Float = videoBackdropMode ? (clamped >= 3 ? 0.72 : 0.80) : (clamped >= 3 ? 0.86 : 0.94)
 
-        for i in 0..<clamped {
-            let style = DancerStyle.player(i)
-            let rig = DancerRig(style: style)
+        for i in playerRigs.indices {
             let pos = coords[i]
-            rig.rootNode.position = SCNVector3(pos.x, pos.y, pos.z)
-            let s: Float = clamped >= 3 ? 0.86 : 0.94
-            rig.rootNode.scale = SCNVector3(s, s, s)
-            scene.rootNode.addChildNode(rig.rootNode)
-            playerRigs.append(rig)
-
-            let pad = SCNTorus(ringRadius: 0.48, pipeRadius: 0.022)
-            let m = SCNMaterial()
-            m.diffuse.contents = style.neonNS
-            m.emission.contents = style.neonNS
-            m.emission.intensity = 1.65
-            pad.materials = [m]
-            let padNode = SCNNode(geometry: pad)
-            padNode.position = SCNVector3(pos.x, 0.015, pos.z)
-            scene.rootNode.addChildNode(padNode)
-            playerPads.append(padNode)
+            playerRigs[i].rootNode.position = SCNVector3(pos.x, pos.y, pos.z)
+            playerRigs[i].rootNode.scale = SCNVector3(s, s, s)
+            playerPads[i].position = SCNVector3(pos.x, pos.y + 0.015, pos.z)
+            playerPads[i].scale = SCNVector3(s, s, s)
+            hitWaveRings[i].position = SCNVector3(pos.x, pos.y + 0.03, pos.z)
         }
     }
 
     public func triggerGoldMoveCelebration() {
         goldFlash = 1.0
         coachRig.triggerBurst(strength: 1.5)
-        for rig in playerRigs { rig.triggerBurst(strength: 1.3) }
+        for i in playerRigs.indices {
+            triggerPlayerBurst(playerIndex: i, strength: 1.4)
+        }
         if let ps = goldBurstNode.particleSystems?.first {
             ps.birthRate = 260
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
@@ -294,6 +343,15 @@ public final class DanceStageScene {
     public func triggerPlayerBurst(playerIndex: Int, strength: Float) {
         guard playerIndex >= 0 && playerIndex < playerRigs.count else { return }
         playerRigs[playerIndex].triggerBurst(strength: strength)
+        guard playerIndex < hitWaveRings.count else { return }
+        let ring = hitWaveRings[playerIndex]
+        ring.removeAllActions()
+        ring.scale = SCNVector3(0.75, 0.75, 0.75)
+        ring.opacity = 0.95
+        let expand = SCNAction.scale(to: CGFloat(1.9 + strength * 0.4), duration: 0.42)
+        expand.timingMode = .easeOut
+        let fade = SCNAction.fadeOut(duration: 0.42)
+        ring.runAction(.group([expand, fade]))
     }
 
     public func update(
@@ -308,38 +366,51 @@ public final class DanceStageScene {
         let beatPulse = Float(pow(max(0, 1.0 - beatPhase * 2.2), 2.0))
         goldFlash = max(0, goldFlash - dt * 1.8)
 
-        coachRig.apply(pose: coachPose, dt: dt, beatPulse: beatPulse)
+        if !videoBackdropMode {
+            coachRig.apply(pose: coachPose, dt: dt, beatPulse: beatPulse)
+        }
 
         for i in playerRigs.indices {
             let pPose = players.first(where: { $0.id == i })?.pose3D ?? Pose3D()
             playerRigs[i].setCrownVisible(leaderIndex == i && players.count > 1)
             playerRigs[i].apply(pose: pPose, dt: dt, beatPulse: beatPulse)
+            playerPads[i].geometry?.firstMaterial?.emission.intensity = CGFloat(1.4 + beatPulse * 0.7 + goldFlash * 1.4)
         }
 
-        for (idx, ring) in beatRings.enumerated() {
-            let scale = 1.0 + beatPulse * (0.045 + Float(idx) * 0.015) + goldFlash * 0.08
-            ring.scale = SCNVector3(scale, 1, scale)
-            ring.geometry?.firstMaterial?.emission.intensity = CGFloat(1.2 + beatPulse * 0.9 + goldFlash * 1.5)
-        }
+        if !videoBackdropMode {
+            for (idx, ring) in beatRings.enumerated() {
+                let scale = 1.0 + beatPulse * (0.045 + Float(idx) * 0.015) + goldFlash * 0.08
+                ring.scale = SCNVector3(scale, 1, scale)
+                ring.geometry?.firstMaterial?.emission.intensity = CGFloat(1.2 + beatPulse * 0.9 + goldFlash * 1.5)
+            }
 
-        let sway = Float(sin(songTime * 0.7)) * 0.22
-        let zoomKick = beatPulse * 0.07 + goldFlash * 0.28
-        cameraNode.position = SCNVector3(
-            baseCameraPos.x + CGFloat(sway),
-            baseCameraPos.y + CGFloat(beatPulse * 0.03),
-            baseCameraPos.z - CGFloat(zoomKick)
-        )
-        cameraNode.look(at: SCNVector3(0, 1.02, -0.35))
+            let sway = Float(sin(songTime * 0.7)) * 0.22
+            let zoomKick = beatPulse * 0.07 + goldFlash * 0.28
+            cameraNode.position = SCNVector3(
+                baseCameraPos.x + CGFloat(sway),
+                baseCameraPos.y + CGFloat(beatPulse * 0.03),
+                baseCameraPos.z - CGFloat(zoomKick)
+            )
+            cameraNode.look(at: SCNVector3(0, 1.02, -0.35))
+
+            for (idx, pillar) in lightPillars.enumerated() {
+                let wave = Float(sin(songTime * 4.0 + Double(idx) * 0.9)) * 0.35 + 1.35
+                pillar.geometry?.firstMaterial?.emission.intensity = CGFloat(wave + beatPulse * 0.6 + goldFlash * 1.2)
+            }
+            coachHaloRing.geometry?.firstMaterial?.emission.intensity = CGFloat(1.6 + beatPulse * 0.8 + goldFlash * 2.0)
+        } else {
+            let zoomKick = beatPulse * 0.04 + goldFlash * 0.14
+            cameraNode.position = SCNVector3(
+                baseCameraPos.x,
+                baseCameraPos.y,
+                baseCameraPos.z - CGFloat(zoomKick)
+            )
+            cameraNode.look(at: SCNVector3(0, 1.02, -0.25))
+        }
 
         let spotAngle = Float(sin(songTime * 1.4)) * 0.45
         spotLeft.look(at: SCNVector3(CGFloat(spotAngle * 2.0), 1.0, -0.6))
         spotRight.look(at: SCNVector3(CGFloat(-spotAngle * 2.0), 1.0, -0.6))
-
-        for (idx, pillar) in lightPillars.enumerated() {
-            let wave = Float(sin(songTime * 4.0 + Double(idx) * 0.9)) * 0.35 + 1.35
-            pillar.geometry?.firstMaterial?.emission.intensity = CGFloat(wave + beatPulse * 0.6 + goldFlash * 1.2)
-        }
-        coachHaloRing.geometry?.firstMaterial?.emission.intensity = CGFloat(1.6 + beatPulse * 0.8 + goldFlash * 2.0)
     }
 
     private static func makeGlowParticleImage(star: Bool) -> NSImage {

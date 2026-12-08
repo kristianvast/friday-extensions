@@ -64,7 +64,8 @@ public final class DanceGameController: ObservableObject {
     @Published public var difficulty: DifficultyPreset = .medium
     @Published public var isPaused: Bool = false
     @Published public var showWebcamPiP: Bool = true
-    @Published public var showReferenceVideoPiP: Bool = false
+    @Published public var hasVideoBackdrop: Bool = false
+    @Published public var activeVideoPlayer: AVPlayer?
     @Published public var hudTimeText: String = "0:00"
     @Published public var currentLyricText: String = "Get ready to dance!"
     @Published public var nextLyricText: String = ""
@@ -178,6 +179,9 @@ public final class DanceGameController: ObservableObject {
         selectedSong = target
         synchronizer = SongSynchronizer(song: target.song)
         cameraGate.setRefAspect(target.song.referenceAspect)
+        let hasVideo = target.videoURL != nil
+        hasVideoBackdrop = hasVideo
+        stageScene.setVideoBackdropMode(hasVideo)
         stageScene.configurePlayers(count: playerCount)
         slotTracker.configure(maxPlayers: playerCount)
         slotTracker.reset()
@@ -188,7 +192,7 @@ public final class DanceGameController: ObservableObject {
             PoseComparator(angleWeight: difficulty.angleWeight)
         }
         playerScores = (0..<playerCount).map { i in
-            PlayerScoreState(id: i, name: "Player \(i + 1)")
+            PlayerScoreState(id: i, name: DancerStyle.player(i).displayName)
         }
         activePopups = []
         goldMoveBannerActive = false
@@ -229,6 +233,7 @@ public final class DanceGameController: ObservableObject {
         screen = .playing
         let mediaURL = entry.videoURL ?? entry.audioURL
         audioPlayer.start(url: mediaURL, bpm: entry.song.bpm)
+        activeVideoPlayer = entry.videoURL != nil ? audioPlayer.playerForVideo : nil
         lastFrameTick = CACurrentMediaTime()
         gameLoopTimer?.invalidate()
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
@@ -255,6 +260,7 @@ public final class DanceGameController: ObservableObject {
         gameLoopTimer?.invalidate()
         gameLoopTimer = nil
         audioPlayer.stop()
+        activeVideoPlayer = nil
         webcam.stop()
         cameraActive = false
         goldMoveBannerActive = false
@@ -380,6 +386,7 @@ public final class DanceGameController: ObservableObject {
         gameLoopTimer?.invalidate()
         gameLoopTimer = nil
         audioPlayer.stop()
+        activeVideoPlayer = nil
         webcam.stop()
         cameraActive = false
         goldMoveBannerActive = false
@@ -536,9 +543,12 @@ public final class DanceGameController: ObservableObject {
         goldActive: Bool
     ) {
         playerCount = players
-        stageScene.configurePlayers(count: players)
         if let entry = selectedSong ?? songs.first {
             selectedSong = entry
+            let hasVideo = entry.videoURL != nil
+            hasVideoBackdrop = hasVideo
+            stageScene.setVideoBackdropMode(hasVideo)
+            stageScene.configurePlayers(count: players)
             synchronizer = SongSynchronizer(song: entry.song)
             songTime = time
             pictogramClock.time = time
@@ -558,7 +568,7 @@ public final class DanceGameController: ObservableObject {
             let ratings: [MoveRating] = goldActive ? [.yeah, .yeah, .perfect, .superMove] : [.perfect, .superMove, .perfect, .good]
             let now = CACurrentMediaTime()
             playerScores = (0..<players).map { i in
-                var st = PlayerScoreState(id: i, name: "Player \(i + 1)")
+                var st = PlayerScoreState(id: i, name: DancerStyle.player(i).displayName)
                 st.score = scores[i % scores.count]
                 st.combo = 18 - i * 3
                 st.maxCombo = 24 - i * 4

@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import FridayDanceCore
 import Metal
 import SceneKit
@@ -104,7 +105,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
                 let composed = NSImage(size: size)
                 composed.lockFocus()
-                stageImg.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1.0)
+                if controller.hasVideoBackdrop, let vURL = controller.selectedSong?.videoURL {
+                    let asset = AVURLAsset(url: vURL)
+                    let gen = AVAssetImageGenerator(asset: asset)
+                    gen.appliesPreferredTrackTransform = true
+                    gen.requestedTimeToleranceBefore = CMTime(seconds: 0.25, preferredTimescale: 600)
+                    gen.requestedTimeToleranceAfter = CMTime(seconds: 0.25, preferredTimescale: 600)
+                    if let vCG = try? gen.copyCGImage(at: CMTime(seconds: controller.songTime, preferredTimescale: 600), actualTime: nil) {
+                        let vNS = NSImage(cgImage: vCG, size: size)
+                        vNS.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1.0)
+                    }
+                    stageImg.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1.0)
+                } else {
+                    stageImg.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .copy, fraction: 1.0)
+                }
                 if let hudCG = imgRenderer.cgImage {
                     let hudNS = NSImage(cgImage: hudCG, size: size)
                     hudNS.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1.0)

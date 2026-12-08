@@ -3,133 +3,290 @@ import FridayDanceCore
 import SceneKit
 import simd
 
+private struct OneEuroVec3 {
+    private var prevX: SIMD3<Float>?
+    private var prevDX: SIMD3<Float> = .zero
+    private let minCutoff: Float
+    private let beta: Float
+    private let dCutoff: Float = 1.0
+
+    init(minCutoff: Float = 1.6, beta: Float = 0.45) {
+        self.minCutoff = minCutoff
+        self.beta = beta
+    }
+
+    private func alpha(cutoff: Float, dt: Float) -> Float {
+        let tau = 1.0 / (2.0 * Float.pi * max(0.01, cutoff))
+        return 1.0 / (1.0 + tau / max(0.001, dt))
+    }
+
+    mutating func filter(_ x: SIMD3<Float>, dt: Float) -> SIMD3<Float> {
+        guard let prev = prevX else {
+            prevX = x
+            return x
+        }
+        let dx = (x - prev) / max(0.004, dt)
+        let aD = alpha(cutoff: dCutoff, dt: dt)
+        let smoothDX = prevDX + (dx - prevDX) * aD
+        prevDX = smoothDX
+
+        let speed = simd_length(smoothDX)
+        let cutoff = minCutoff + beta * speed
+        let a = alpha(cutoff: cutoff, dt: dt)
+        let filtered = prev + (x - prev) * a
+        prevX = filtered
+        return filtered
+    }
+}
+
+private struct BoneBinding {
+    let node: SCNNode
+    let bindLocalRot: simd_quatf
+    let bindWorldRot: simd_quatf
+    let bindWorldDir: SIMD3<Float>
+}
+
 @MainActor
 public final class DancerRig {
     public let rootNode: SCNNode
     public let style: DancerStyle
 
-    private var hips: SCNNode?
-    private var spine: SCNNode?
-    private var chest: SCNNode?
-    private var neck: SCNNode?
-    private var head: SCNNode?
-    private var leftUpperArm: SCNNode?
-    private var leftLowerArm: SCNNode?
-    private var rightUpperArm: SCNNode?
-    private var rightLowerArm: SCNNode?
-    private var leftUpperLeg: SCNNode?
-    private var leftLowerLeg: SCNNode?
-    private var rightUpperLeg: SCNNode?
-    private var rightLowerLeg: SCNNode?
+    private let modelContainer: SCNNode
+    private var hips: BoneBinding?
+    private var spine: BoneBinding?
+    private var chest: BoneBinding?
+    private var head: BoneBinding?
+    private var leftUpperArm: BoneBinding?
+    private var leftLowerArm: BoneBinding?
+    private var rightUpperArm: BoneBinding?
+    private var rightLowerArm: BoneBinding?
+    private var leftUpperLeg: BoneBinding?
+    private var leftLowerLeg: BoneBinding?
+    private var rightUpperLeg: BoneBinding?
+    private var rightLowerLeg: BoneBinding?
+    private var leftFootNode: SCNNode?
+    private var rightFootNode: SCNNode?
     private var crownNode: SCNNode?
-    private var headphonesNode: SCNNode?
 
-    private var neonMaterials: [SCNMaterial] = []
+    private var rimMaterials: [SCNMaterial] = []
     private var gloveMaterials: [SCNMaterial] = []
-    private var whiteMaterials: [SCNMaterial] = []
-    private var restHipsPos: SIMD3<Float> = SIMD3(0, 0.95, 0)
-    private var usesZUpBoneSpace: Bool = false
+    private var restHipsLocalPos: SIMD3<Float> = .zero
+    private var restRootOffset: SIMD3<Float> = .zero
+    private var bindFootY: Float = 0.08
     private var flashAmount: Float = 0
-
-    private static var prototypeRoot: SCNNode?
+    private var filters: [JointName: OneEuroVec3] = [:]
 
     public init(style: DancerStyle) {
         self.style = style
-        self.rootNode = Self.instantiateModel()
-        bindJoints()
-        applyPalette()
+        self.rootNode = SCNNode()
+        self.rootNode.name = "Dancer_\(style.id)"
+        self.modelContainer = Self.loadAvatarContainer(named: style.avatarName)
+        self.rootNode.addChildNode(modelContainer)
+
+        normalizeAvatarScaleAndGround()
+        bindSkinnedBones()
+        applyJustDanceRimAndAccessories()
         setCrownVisible(style.showCrown)
-        headphonesNode?.isHidden = !style.showHeadphones
     }
 
-    private static func instantiateModel() -> SCNNode {
-        if let proto = prototypeRoot {
-            return proto.clone()
-        }
+    private static func loadAvatarContainer(named avatarName: String) -> SCNNode {
         let candidates: [URL?] = [
-            Bundle.main.url(forResource: "JustDanceDancer", withExtension: "usdz"),
-            URL(fileURLWithPath: "/Applications/Friday Dance.app/Contents/Resources/JustDanceDancer.usdz"),
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("assets/JustDanceDancer.usdz"),
-            URL(fileURLWithPath: "/Users/kristianvastveit/projects/friday-extensions/apps/friday-dance/assets/JustDanceDancer.usdz"),
+            Bundle.main.url(forResource: avatarName, withExtension: "usdz", subdirectory: "avatars"),
+            Bundle.main.url(forResource: avatarName, withExtension: "usdz"),
+            URL(fileURLWithPath: "/Applications/Friday Dance.app/Contents/Resources/avatars/\(avatarName).usdz"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("assets/avatars/\(avatarName).usdz"),
+            URL(fileURLWithPath: "/Users/kristianvastveit/projects/friday-extensions/apps/friday-dance/assets/avatars/\(avatarName).usdz"),
         ]
         for case let url? in candidates where FileManager.default.fileExists(atPath: url.path) {
             if let scene = try? SCNScene(url: url, options: [.checkConsistency: false]) {
                 let container = SCNNode()
-                container.name = "DancerContainer"
+                container.name = "AvatarContainer_\(avatarName)"
                 for child in scene.rootNode.childNodes {
                     container.addChildNode(child)
                 }
-                prototypeRoot = container
-                return container.clone()
+                return container
             }
         }
-        let fallback = buildProceduralFallback()
-        prototypeRoot = fallback
-        return fallback.clone()
+        return buildProceduralFallback()
     }
 
-    private func bindJoints() {
-        hips = rootNode.childNode(withName: "Hips", recursively: true)
-        spine = rootNode.childNode(withName: "Spine", recursively: true)
-        chest = rootNode.childNode(withName: "Chest", recursively: true)
-        neck = rootNode.childNode(withName: "Neck", recursively: true)
-        head = rootNode.childNode(withName: "Head", recursively: true)
-        leftUpperArm = rootNode.childNode(withName: "LeftUpperArm", recursively: true)
-        leftLowerArm = rootNode.childNode(withName: "LeftLowerArm", recursively: true)
-        rightUpperArm = rootNode.childNode(withName: "RightUpperArm", recursively: true)
-        rightLowerArm = rootNode.childNode(withName: "RightLowerArm", recursively: true)
-        leftUpperLeg = rootNode.childNode(withName: "LeftUpperLeg", recursively: true)
-        leftLowerLeg = rootNode.childNode(withName: "LeftLowerLeg", recursively: true)
-        rightUpperLeg = rootNode.childNode(withName: "RightUpperLeg", recursively: true)
-        rightLowerLeg = rootNode.childNode(withName: "RightLowerLeg", recursively: true)
-        crownNode = rootNode.childNode(withName: "AccessoryCrown", recursively: true)
-        headphonesNode = rootNode.childNode(withName: "AccessoryHeadphones", recursively: true)
-        if let hips {
-            restHipsPos = hips.simdPosition
-            // Blender USDZ exports put -90 deg X on /Dancer, leaving child bones in Z-up space
-            usesZUpBoneSpace = abs(restHipsPos.z) > abs(restHipsPos.y)
+    private func findBone(_ suffix: String) -> SCNNode? {
+        var exact: SCNNode?
+        var suffixMatch: SCNNode?
+        modelContainer.enumerateChildNodes { node, stop in
+            guard let name = node.name else { return }
+            if name == suffix {
+                exact = node
+                stop.pointee = true
+            } else if name.hasSuffix("_" + suffix) || name.hasSuffix(":" + suffix) {
+                suffixMatch = node
+            }
+        }
+        return exact ?? suffixMatch
+    }
+
+    private func normalizeAvatarScaleAndGround() {
+        let headN = findBone("HeadTop_End") ?? findBone("Head")
+        let lFoot = findBone("LeftToe_End") ?? findBone("LeftToeBase") ?? findBone("LeftFoot")
+        let rFoot = findBone("RightToe_End") ?? findBone("RightToeBase") ?? findBone("RightFoot")
+
+        if let headN, let lf = lFoot, let rf = rFoot {
+            let topY = headN.simdWorldPosition.y + (headN.name?.contains("Top") == true ? 0.02 : 0.16)
+            let botY = min(lf.simdWorldPosition.y, rf.simdWorldPosition.y) - 0.04
+            let span = max(0.4, topY - botY)
+            let targetHeight: Float = 1.66
+            let scale = targetHeight / span
+            modelContainer.simdScale = SIMD3<Float>(repeating: scale)
+
+            let newBotY = min(lf.simdWorldPosition.y, rf.simdWorldPosition.y) - 0.04 * scale
+            let hipsX = (findBone("Hips")?.simdWorldPosition.x) ?? 0
+            let hipsZ = (findBone("Hips")?.simdWorldPosition.z) ?? 0
+            restRootOffset = SIMD3<Float>(-hipsX, -newBotY, -hipsZ)
+            modelContainer.simdPosition = restRootOffset
+            bindFootY = min(lf.simdWorldPosition.y, rf.simdWorldPosition.y)
         }
     }
 
-    private func applyPalette() {
-        rootNode.enumerateChildNodes { node, _ in
+    private func makeBinding(_ node: SCNNode?, child: SCNNode?, fallbackDir: SIMD3<Float>) -> BoneBinding? {
+        guard let node else { return nil }
+        let dir: SIMD3<Float>
+        if let child {
+            dir = safeNormalize(child.simdWorldPosition - node.simdWorldPosition, fallback: fallbackDir)
+        } else {
+            dir = fallbackDir
+        }
+        return BoneBinding(
+            node: node,
+            bindLocalRot: node.simdOrientation,
+            bindWorldRot: node.simdWorldOrientation,
+            bindWorldDir: dir
+        )
+    }
+
+    private func bindSkinnedBones() {
+        let hipsN = findBone("Hips")
+        let spineN = findBone("Spine")
+        let chestN = findBone("Spine2") ?? findBone("Spine1") ?? findBone("Chest")
+        let neckN = findBone("Neck")
+        let headN = findBone("Head")
+        let headTopN = findBone("HeadTop_End")
+
+        let lArmN = findBone("LeftArm") ?? findBone("LeftUpperArm")
+        let lForeN = findBone("LeftForeArm") ?? findBone("LeftLowerArm")
+        let lHandN = findBone("LeftHand")
+
+        let rArmN = findBone("RightArm") ?? findBone("RightUpperArm")
+        let rForeN = findBone("RightForeArm") ?? findBone("RightLowerArm")
+        let rHandN = findBone("RightHand")
+
+        let lUpLegN = findBone("LeftUpLeg") ?? findBone("LeftUpperLeg")
+        let lLegN = findBone("LeftLeg") ?? findBone("LeftLowerLeg")
+        let lFootN = findBone("LeftFoot")
+
+        let rUpLegN = findBone("RightUpLeg") ?? findBone("RightUpperLeg")
+        let rLegN = findBone("RightLeg") ?? findBone("RightLowerLeg")
+        let rFootN = findBone("RightFoot")
+
+        hips = makeBinding(hipsN, child: spineN, fallbackDir: SIMD3(0, 1, 0))
+        spine = makeBinding(spineN, child: chestN, fallbackDir: SIMD3(0, 1, 0))
+        chest = makeBinding(chestN, child: neckN ?? headN, fallbackDir: SIMD3(0, 1, 0))
+        head = makeBinding(headN, child: headTopN, fallbackDir: SIMD3(0, 1, 0))
+
+        leftUpperArm = makeBinding(lArmN, child: lForeN, fallbackDir: SIMD3(1, 0, 0))
+        leftLowerArm = makeBinding(lForeN, child: lHandN, fallbackDir: SIMD3(1, 0, 0))
+        rightUpperArm = makeBinding(rArmN, child: rForeN, fallbackDir: SIMD3(-1, 0, 0))
+        rightLowerArm = makeBinding(rForeN, child: rHandN, fallbackDir: SIMD3(-1, 0, 0))
+
+        leftUpperLeg = makeBinding(lUpLegN, child: lLegN, fallbackDir: SIMD3(0, -1, 0))
+        leftLowerLeg = makeBinding(lLegN, child: lFootN, fallbackDir: SIMD3(0, -1, 0))
+        rightUpperLeg = makeBinding(rUpLegN, child: rLegN, fallbackDir: SIMD3(0, -1, 0))
+        rightLowerLeg = makeBinding(rLegN, child: rFootN, fallbackDir: SIMD3(0, -1, 0))
+
+        leftFootNode = lFootN
+        rightFootNode = rFootN
+
+        if let hipsN {
+            restHipsLocalPos = hipsN.simdPosition
+        }
+    }
+
+    private func applyJustDanceRimAndAccessories() {
+        let neon = style.neonNS.usingColorSpace(.sRGB) ?? style.neonNS
+        let nr = Float(neon.redComponent)
+        let ng = Float(neon.greenComponent)
+        let nb = Float(neon.blueComponent)
+
+        let rimShader = """
+        #pragma arguments
+        float3 uRimColor;
+        float uRimStrength;
+        #pragma body
+        float3 n = normalize(_surface.normal);
+        float3 v = normalize(_surface.view);
+        float fresnel = pow(1.0 - saturate(dot(n, v)), 2.6);
+        _output.color.rgb += uRimColor * fresnel * uRimStrength;
+        """
+
+        modelContainer.enumerateChildNodes { node, _ in
             guard let geom = node.geometry else { return }
-            let clonedGeom = geom.copy() as! SCNGeometry
-            clonedGeom.materials = geom.materials.map { orig in
+            let mats = geom.materials.map { orig -> SCNMaterial in
                 let m = orig.copy() as! SCNMaterial
-                let mName = (m.name ?? "").lowercased()
-                let nName = (node.name ?? "").lowercased()
-                if mName.contains("glove") || nName.contains("glove") || nName.contains("crownring") {
-                    m.diffuse.contents = style.gloveNS
-                    m.emission.contents = style.gloveNS
-                    m.emission.intensity = 1.6
-                    m.roughness.contents = 0.15
-                    gloveMaterials.append(m)
-                } else if mName.contains("neon") || nName.contains("neon") || nName.contains("ring") || nName.contains("band") || nName.contains("stripe") || nName.contains("lapel") || nName.contains("zipper") || nName.contains("sole") || nName.contains("glow") || nName.contains("headphonecup") {
-                    m.diffuse.contents = style.neonNS
-                    m.emission.contents = style.neonNS
-                    m.emission.intensity = 1.35
-                    m.roughness.contents = 0.18
-                    neonMaterials.append(m)
-                } else if mName.contains("visor") || nName.contains("visorwrap") {
-                    m.diffuse.contents = NSColor(red: 0.03, green: 0.04, blue: 0.09, alpha: 1)
-                    m.metalness.contents = 0.92
-                    m.roughness.contents = 0.08
-                } else if mName.contains("suit") || nName.contains("thigh") || nName.contains("pelvis") || nName.contains("torso") || nName.contains("shoe") || nName.contains("hair") || nName.contains("collar") {
-                    m.diffuse.contents = style.suitNS
-                    m.emission.contents = style.neonNS.withAlphaComponent(0.08)
-                    m.roughness.contents = 0.30
-                    m.metalness.contents = 0.25
-                } else {
-                    m.diffuse.contents = style.whiteNS
-                    m.emission.contents = style.neonNS.withAlphaComponent(0.10)
-                    m.emission.intensity = 0.14
-                    m.roughness.contents = 0.24
-                    whiteMaterials.append(m)
-                }
+                m.shaderModifiers = [.fragment: rimShader]
+                m.setValue(SCNVector3(nr, ng, nb), forKey: "uRimColor")
+                m.setValue(NSNumber(value: 0.65), forKey: "uRimStrength")
+                rimMaterials.append(m)
                 return m
             }
-            node.geometry = clonedGeom
+            geom.materials = mats
+        }
+
+        if let rightHand = findBone("RightHand") {
+            let worldScale = max(0.01, simd_length(rightHand.simdWorldTransform.columns.0))
+            let invS = 1.0 / worldScale
+
+            let gloveMat = SCNMaterial()
+            gloveMat.diffuse.contents = style.gloveNS
+            gloveMat.emission.contents = style.gloveNS
+            gloveMat.emission.intensity = 1.8
+            gloveMat.transparency = 0.85
+            gloveMat.roughness.contents = 0.12
+            gloveMaterials.append(gloveMat)
+
+            let cuff = SCNTorus(ringRadius: CGFloat(0.048 * invS), pipeRadius: CGFloat(0.012 * invS))
+            cuff.materials = [gloveMat]
+            let cuffNode = SCNNode(geometry: cuff)
+            cuffNode.name = "JustDanceGloveCuff"
+            rightHand.addChildNode(cuffNode)
+
+            let aura = SCNSphere(radius: CGFloat(0.068 * invS))
+            let auraMat = SCNMaterial()
+            auraMat.diffuse.contents = style.gloveNS.withAlphaComponent(0.35)
+            auraMat.emission.contents = style.gloveNS
+            auraMat.emission.intensity = 1.6
+            auraMat.blendMode = .add
+            auraMat.writesToDepthBuffer = false
+            aura.materials = [auraMat]
+            gloveMaterials.append(auraMat)
+            let auraNode = SCNNode(geometry: aura)
+            auraNode.name = "JustDanceGloveAura"
+            rightHand.addChildNode(auraNode)
+        }
+
+        if let headNode = findBone("Head") {
+            let worldScale = max(0.01, simd_length(headNode.simdWorldTransform.columns.0))
+            let invS = 1.0 / worldScale
+            let halo = SCNTorus(ringRadius: CGFloat(0.115 * invS), pipeRadius: CGFloat(0.014 * invS))
+            let haloMat = SCNMaterial()
+            haloMat.diffuse.contents = style.gloveNS
+            haloMat.emission.contents = style.gloveNS
+            haloMat.emission.intensity = 2.0
+            halo.materials = [haloMat]
+            gloveMaterials.append(haloMat)
+            let node = SCNNode(geometry: halo)
+            node.position = SCNVector3(0, CGFloat(0.28 * invS), 0)
+            node.name = "LeaderHalo"
+            headNode.addChildNode(node)
+            crownNode = node
         }
     }
 
@@ -141,162 +298,169 @@ public final class DancerRig {
         flashAmount = max(flashAmount, strength)
     }
 
-    private func toRigSpace(_ world: SIMD3<Float>) -> SIMD3<Float> {
-        // World Y-up (+X right, +Y up, +Z toward camera) -> Blender Z-up (+X right, -Y toward camera, +Z up)
-        usesZUpBoneSpace ? SIMD3<Float>(world.x, -world.z, world.y) : world
+    private func filteredJoint(_ name: JointName, from pose: Pose3D, dt: Float) -> SIMD3<Float>? {
+        guard let raw = pose[name]?.simd else { return nil }
+        var f = filters[name] ?? OneEuroVec3(minCutoff: 2.0, beta: 0.55)
+        let out = f.filter(raw, dt: dt)
+        filters[name] = f
+        return out
     }
 
     public func apply(pose: Pose3D, dt: Float, beatPulse: Float) {
-        let lerpT = min(1.0, max(0.08, dt * 15.0))
-        flashAmount = max(0, flashAmount - dt * 2.8)
+        let lerpT = min(1.0, max(0.12, dt * 16.0))
+        flashAmount = max(0, flashAmount - dt * 2.6)
 
-        let neonIntensity = CGFloat(1.05 + beatPulse * 0.45 + flashAmount * 1.1)
-        for m in neonMaterials { m.emission.intensity = neonIntensity }
-        for m in gloveMaterials { m.emission.intensity = CGFloat(1.30 + beatPulse * 0.55 + flashAmount * 1.4) }
-        for m in whiteMaterials { m.emission.intensity = CGFloat(0.12 + flashAmount * 0.35) }
+        let rimStrength = NSNumber(value: 0.62 + beatPulse * 0.35 + flashAmount * 1.1)
+        for m in rimMaterials { m.setValue(rimStrength, forKey: "uRimStrength") }
+        let gloveIntensity = CGFloat(1.45 + beatPulse * 0.55 + flashAmount * 1.5)
+        for m in gloveMaterials { m.emission.intensity = gloveIntensity }
 
         guard !pose.isEmpty else {
             applyIdleGroove(beatPulse: beatPulse, lerpT: lerpT)
             return
         }
 
-        let upAxis: SIMD3<Float> = usesZUpBoneSpace ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0)
-        let downAxis: SIMD3<Float> = -upAxis
-        let leftAxis = SIMD3<Float>(1, 0, 0)
-        let rightAxis = SIMD3<Float>(-1, 0, 0)
+        let ls = filteredJoint(.leftShoulder, from: pose, dt: dt)
+        let rs = filteredJoint(.rightShoulder, from: pose, dt: dt)
+        let lh = filteredJoint(.leftHip, from: pose, dt: dt)
+        let rh = filteredJoint(.rightHip, from: pose, dt: dt)
+        let nose = filteredJoint(.nose, from: pose, dt: dt)
+        let le = filteredJoint(.leftElbow, from: pose, dt: dt)
+        let lw = filteredJoint(.leftWrist, from: pose, dt: dt)
+        let re = filteredJoint(.rightElbow, from: pose, dt: dt)
+        let rw = filteredJoint(.rightWrist, from: pose, dt: dt)
+        let lk = filteredJoint(.leftKnee, from: pose, dt: dt)
+        let la = filteredJoint(.leftAnkle, from: pose, dt: dt)
+        let rk = filteredJoint(.rightKnee, from: pose, dt: dt)
+        let ra = filteredJoint(.rightAnkle, from: pose, dt: dt)
 
-        let ls = pose[.leftShoulder].map { toRigSpace($0.simd) }
-        let rs = pose[.rightShoulder].map { toRigSpace($0.simd) }
-        let lh = pose[.leftHip].map { toRigSpace($0.simd) }
-        let rh = pose[.rightHip].map { toRigSpace($0.simd) }
-
-        var hipsWorldRot = simd_quatf(angle: 0, axis: upAxis)
-        if let lhWorld = pose[.leftHip]?.simd, let rhWorld = pose[.rightHip]?.simd {
-            let hipMidWorld = (lhWorld + rhWorld) * 0.5
-            let swayX = max(-0.22, min(0.22, hipMidWorld.x * 0.32))
-            let bounceY = max(-0.10, min(0.10, hipMidWorld.y * 0.22)) + beatPulse * 0.025
-            let offsetRig = toRigSpace(SIMD3<Float>(swayX, bounceY, 0))
-            let targetPos = restHipsPos + offsetRig
-            if let hips {
-                hips.simdPosition = simd_mix(hips.simdPosition, targetPos, SIMD3<Float>(repeating: lerpT))
-            }
-            let rawHipDelta = lhWorld - rhWorld
-            let hipHorizLen = hypot(rawHipDelta.x, rawHipDelta.z)
-            if hipHorizLen > 0.08 && rawHipDelta.x > 0.02 {
-                // World yaw around +Y: rotating +X toward +Z is negative around +Y
-                let yaw = atan2(-rawHipDelta.z, rawHipDelta.x)
-                let clampedYaw = max(-0.55, min(0.55, yaw))
-                hipsWorldRot = simd_quatf(angle: clampedYaw, axis: upAxis)
+        var hipsDeltaWorld = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        var swayX: Float = 0
+        var bounceY: Float = beatPulse * 0.024
+        if let lh, let rh {
+            let hipMid = (lh + rh) * 0.5
+            swayX = max(-0.20, min(0.20, hipMid.x * 0.28))
+            bounceY += max(-0.07, min(0.07, hipMid.y * 0.16))
+            let hipVec = lh - rh
+            if hypot(hipVec.x, hipVec.z) > 0.08 && hipVec.x > 0.02 {
+                let yaw = max(-0.48, min(0.48, atan2(-hipVec.z, hipVec.x)))
+                hipsDeltaWorld = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0))
             }
         }
-        slerp(hips, to: hipsWorldRot, t: lerpT)
+        applyBoneDelta(hips, deltaWorld: hipsDeltaWorld, lerpT: lerpT)
 
-        var chestWorldRot = hipsWorldRot
         if let ls, let rs, let lh, let rh {
             let midS = (ls + rs) * 0.5
             let midH = (lh + rh) * 0.5
-            let torsoDir = safeNormalize(midS - midH, fallback: upAxis)
-            let lean = shortestArc(from: upAxis, to: torsoDir, maxAngle: 0.42)
-            let rawShDelta = pose[.leftShoulder]!.simd - pose[.rightShoulder]!.simd
+            let torsoDir = safeNormalize(midS - midH, fallback: SIMD3(0, 1, 0))
+            let lean = shortestArc(from: SIMD3(0, 1, 0), to: torsoDir, maxAngle: 0.36)
+            let shVec = ls - rs
             var shYaw: Float = 0
-            if hypot(rawShDelta.x, rawShDelta.z) > 0.08 && rawShDelta.x > 0.02 {
-                shYaw = max(-0.60, min(0.60, atan2(-rawShDelta.z, rawShDelta.x)))
+            if hypot(shVec.x, shVec.z) > 0.08 && shVec.x > 0.02 {
+                shYaw = max(-0.52, min(0.52, atan2(-shVec.z, shVec.x)))
             }
-            chestWorldRot = lean * simd_quatf(angle: shYaw, axis: upAxis)
-            let chestLocal = hipsWorldRot.inverse * chestWorldRot
-            slerp(spine, to: simd_slerp(simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), chestLocal, 0.45), t: lerpT)
-            slerp(chest, to: simd_slerp(simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), chestLocal, 0.55), t: lerpT)
+            let chestDelta = lean * simd_quatf(angle: shYaw, axis: SIMD3(0, 1, 0))
+            let halfDelta = simd_slerp(hipsDeltaWorld, chestDelta, 0.45)
+            applyBoneDelta(spine, deltaWorld: halfDelta, lerpT: lerpT)
+            applyBoneDelta(chest, deltaWorld: chestDelta, lerpT: lerpT)
+        } else {
+            applyBoneDelta(spine, deltaWorld: hipsDeltaWorld, lerpT: lerpT)
+            applyBoneDelta(chest, deltaWorld: hipsDeltaWorld, lerpT: lerpT)
         }
 
-        if let nose = pose[.nose].map({ toRigSpace($0.simd) }), let ls, let rs {
+        if let nose, let ls, let rs {
             let midS = (ls + rs) * 0.5
-            let headDir = safeNormalize(nose - midS, fallback: upAxis)
-            let headWorld = shortestArc(from: upAxis, to: headDir, maxAngle: 0.40) * chestWorldRot
-            slerp(head, to: chestWorldRot.inverse * headWorld, t: lerpT)
+            let headDir = safeNormalize(nose - midS, fallback: SIMD3(0, 1, 0))
+            let headDelta = shortestArc(from: SIMD3(0, 1, 0), to: headDir, maxAngle: 0.34)
+            applyBoneDelta(head, deltaWorld: headDelta, lerpT: lerpT)
         }
 
-        if let ls, let le = pose[.leftElbow].map({ toRigSpace($0.simd) }) {
-            let upperDir = safeNormalize(le - ls, fallback: leftAxis)
-            let localDir = chestWorldRot.inverse.act(upperDir)
-            let upperLocal = shortestArc(from: leftAxis, to: localDir)
-            slerp(leftUpperArm, to: upperLocal, t: lerpT)
-            let upperWorld = chestWorldRot * (leftUpperArm?.simdOrientation ?? upperLocal)
-
-            if let lw = pose[.leftWrist].map({ toRigSpace($0.simd) }) {
+        if let ls, let le {
+            let upperDir = safeNormalize(le - ls, fallback: SIMD3(1, -0.3, 0))
+            applyLimb(leftUpperArm, targetWorldDir: upperDir, maxAngle: 2.6, lerpT: lerpT)
+            if let lw {
                 let lowerDir = safeNormalize(lw - le, fallback: upperDir)
-                let lowerLocalDir = upperWorld.inverse.act(lowerDir)
-                let lowerLocal = shortestArc(from: leftAxis, to: lowerLocalDir)
-                slerp(leftLowerArm, to: lowerLocal, t: lerpT)
+                applyLimb(leftLowerArm, targetWorldDir: lowerDir, maxAngle: 2.6, lerpT: lerpT)
             }
         }
 
-        if let rs, let re = pose[.rightElbow].map({ toRigSpace($0.simd) }) {
-            let upperDir = safeNormalize(re - rs, fallback: rightAxis)
-            let localDir = chestWorldRot.inverse.act(upperDir)
-            let upperLocal = shortestArc(from: rightAxis, to: localDir)
-            slerp(rightUpperArm, to: upperLocal, t: lerpT)
-            let upperWorld = chestWorldRot * (rightUpperArm?.simdOrientation ?? upperLocal)
-
-            if let rw = pose[.rightWrist].map({ toRigSpace($0.simd) }) {
+        if let rs, let re {
+            let upperDir = safeNormalize(re - rs, fallback: SIMD3(-1, -0.3, 0))
+            applyLimb(rightUpperArm, targetWorldDir: upperDir, maxAngle: 2.6, lerpT: lerpT)
+            if let rw {
                 let lowerDir = safeNormalize(rw - re, fallback: upperDir)
-                let lowerLocalDir = upperWorld.inverse.act(lowerDir)
-                let lowerLocal = shortestArc(from: rightAxis, to: lowerLocalDir)
-                slerp(rightLowerArm, to: lowerLocal, t: lerpT)
+                applyLimb(rightLowerArm, targetWorldDir: lowerDir, maxAngle: 2.6, lerpT: lerpT)
             }
         }
 
-        if let lh, let lk = pose[.leftKnee].map({ toRigSpace($0.simd) }) {
-            let thighDir = safeNormalize(lk - lh, fallback: downAxis)
-            let localDir = hipsWorldRot.inverse.act(thighDir)
-            let thighLocal = shortestArc(from: downAxis, to: localDir, maxAngle: 1.25)
-            slerp(leftUpperLeg, to: thighLocal, t: lerpT)
-            let thighWorld = hipsWorldRot * (leftUpperLeg?.simdOrientation ?? thighLocal)
-
-            if let la = pose[.leftAnkle].map({ toRigSpace($0.simd) }) {
+        if let lh, let lk {
+            let thighDir = safeNormalize(lk - lh, fallback: SIMD3(0, -1, 0))
+            applyLimb(leftUpperLeg, targetWorldDir: thighDir, maxAngle: 1.15, lerpT: lerpT)
+            if let la {
                 let calfDir = safeNormalize(la - lk, fallback: thighDir)
-                let calfLocalDir = thighWorld.inverse.act(calfDir)
-                let calfLocal = shortestArc(from: downAxis, to: calfLocalDir, maxAngle: 1.45)
-                slerp(leftLowerLeg, to: calfLocal, t: lerpT)
+                applyLimb(leftLowerLeg, targetWorldDir: calfDir, maxAngle: 1.35, lerpT: lerpT)
             }
         }
 
-        if let rh, let rk = pose[.rightKnee].map({ toRigSpace($0.simd) }) {
-            let thighDir = safeNormalize(rk - rh, fallback: downAxis)
-            let localDir = hipsWorldRot.inverse.act(thighDir)
-            let thighLocal = shortestArc(from: downAxis, to: localDir, maxAngle: 1.25)
-            slerp(rightUpperLeg, to: thighLocal, t: lerpT)
-            let thighWorld = hipsWorldRot * (rightUpperLeg?.simdOrientation ?? thighLocal)
-
-            if let ra = pose[.rightAnkle].map({ toRigSpace($0.simd) }) {
+        if let rh, let rk {
+            let thighDir = safeNormalize(rk - rh, fallback: SIMD3(0, -1, 0))
+            applyLimb(rightUpperLeg, targetWorldDir: thighDir, maxAngle: 1.15, lerpT: lerpT)
+            if let ra {
                 let calfDir = safeNormalize(ra - rk, fallback: thighDir)
-                let calfLocalDir = thighWorld.inverse.act(calfDir)
-                let calfLocal = shortestArc(from: downAxis, to: calfLocalDir, maxAngle: 1.45)
-                slerp(rightLowerLeg, to: calfLocal, t: lerpT)
+                applyLimb(rightLowerLeg, targetWorldDir: calfDir, maxAngle: 1.35, lerpT: lerpT)
             }
         }
+
+        var groundAdjustY: Float = 0
+        if let lf = leftFootNode, let rf = rightFootNode {
+            let curMinFootY = min(lf.simdWorldPosition.y, rf.simdWorldPosition.y) - rootNode.simdWorldPosition.y
+            groundAdjustY = max(-0.22, min(0.22, bindFootY - curMinFootY))
+        }
+        let desiredRoot = restRootOffset + SIMD3<Float>(swayX, bounceY + groundAdjustY, 0)
+        modelContainer.simdPosition = simd_mix(modelContainer.simdPosition, desiredRoot, SIMD3<Float>(repeating: lerpT))
     }
 
     private func applyIdleGroove(beatPulse: Float, lerpT: Float) {
-        let bounce = beatPulse * 0.035
-        let forwardAxis: SIMD3<Float> = usesZUpBoneSpace ? SIMD3(0, -1, 0) : SIMD3(0, 0, 1)
-        let upAxis: SIMD3<Float> = usesZUpBoneSpace ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0)
-        if let hips {
-            hips.simdPosition = simd_mix(hips.simdPosition, restHipsPos + toRigSpace(SIMD3(0, bounce, 0)), SIMD3(repeating: lerpT))
-        }
-        let relaxedL = simd_quatf(angle: -1.15 + beatPulse * 0.12, axis: forwardAxis)
-        let relaxedR = simd_quatf(angle: 1.15 - beatPulse * 0.12, axis: forwardAxis)
-        slerp(leftUpperArm, to: relaxedL, t: lerpT)
-        slerp(rightUpperArm, to: relaxedR, t: lerpT)
-        slerp(leftLowerArm, to: simd_quatf(angle: 0.35, axis: upAxis), t: lerpT)
-        slerp(rightLowerArm, to: simd_quatf(angle: -0.35, axis: upAxis), t: lerpT)
-        slerp(leftUpperLeg, to: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), t: lerpT)
-        slerp(rightUpperLeg, to: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), t: lerpT)
-        slerp(leftLowerLeg, to: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), t: lerpT)
-        slerp(rightLowerLeg, to: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), t: lerpT)
+        let bounce = beatPulse * 0.028
+        modelContainer.simdPosition = simd_mix(
+            modelContainer.simdPosition,
+            restRootOffset + SIMD3<Float>(0, bounce, 0),
+            SIMD3<Float>(repeating: lerpT)
+        )
+        let idQ = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        applyBoneDelta(hips, deltaWorld: idQ, lerpT: lerpT)
+        applyBoneDelta(spine, deltaWorld: idQ, lerpT: lerpT)
+        applyBoneDelta(chest, deltaWorld: idQ, lerpT: lerpT)
+        applyBoneDelta(head, deltaWorld: idQ, lerpT: lerpT)
+
+        applyLimb(leftUpperArm, targetWorldDir: safeNormalize(SIMD3(0.45, -0.88 + beatPulse * 0.08, 0.08), fallback: SIMD3(0, -1, 0)), maxAngle: 2.4, lerpT: lerpT)
+        applyLimb(leftLowerArm, targetWorldDir: safeNormalize(SIMD3(0.28, -0.82, 0.42), fallback: SIMD3(0, -1, 0)), maxAngle: 2.4, lerpT: lerpT)
+        applyLimb(rightUpperArm, targetWorldDir: safeNormalize(SIMD3(-0.45, -0.88 + beatPulse * 0.08, 0.08), fallback: SIMD3(0, -1, 0)), maxAngle: 2.4, lerpT: lerpT)
+        applyLimb(rightLowerArm, targetWorldDir: safeNormalize(SIMD3(-0.28, -0.82, 0.42), fallback: SIMD3(0, -1, 0)), maxAngle: 2.4, lerpT: lerpT)
+
+        applyLimb(leftUpperLeg, targetWorldDir: SIMD3(0.06, -0.99, 0), maxAngle: 1.0, lerpT: lerpT)
+        applyLimb(leftLowerLeg, targetWorldDir: SIMD3(0.02, -1.0, 0), maxAngle: 1.0, lerpT: lerpT)
+        applyLimb(rightUpperLeg, targetWorldDir: SIMD3(-0.06, -0.99, 0), maxAngle: 1.0, lerpT: lerpT)
+        applyLimb(rightLowerLeg, targetWorldDir: SIMD3(-0.02, -1.0, 0), maxAngle: 1.0, lerpT: lerpT)
     }
 
-    private func slerp(_ node: SCNNode?, to target: simd_quatf, t: Float) {
-        guard let node else { return }
+    private func applyLimb(_ binding: BoneBinding?, targetWorldDir: SIMD3<Float>, maxAngle: Float, lerpT: Float) {
+        guard let binding else { return }
+        let deltaWorld = shortestArc(from: binding.bindWorldDir, to: targetWorldDir, maxAngle: maxAngle)
+        applyBoneDelta(binding, deltaWorld: deltaWorld, lerpT: lerpT)
+    }
+
+    private func applyBoneDelta(_ binding: BoneBinding?, deltaWorld: simd_quatf, lerpT: Float) {
+        guard let binding else { return }
+        let rootWorld = rootNode.simdWorldOrientation
+        let parentWorld = binding.node.parent?.simdWorldOrientation ?? rootWorld
+        let parentInRoot = rootWorld.inverse * parentWorld
+        let targetInRoot = deltaWorld * binding.bindWorldRot
+        let targetLocal = parentInRoot.inverse * targetInRoot
+        slerp(binding.node, to: targetLocal, t: lerpT)
+    }
+
+    private func slerp(_ node: SCNNode, to target: simd_quatf, t: Float) {
         let cur = node.simdOrientation
         let aligned = simd_dot(cur, target) < 0 ? -target : target
         node.simdOrientation = simd_slerp(cur, aligned, t)
@@ -326,15 +490,9 @@ public final class DancerRig {
     private static func buildProceduralFallback() -> SCNNode {
         let root = SCNNode()
         let hips = SCNNode(); hips.name = "Hips"; hips.position = SCNVector3(0, 0.95, 0)
-        let spine = SCNNode(); spine.name = "Spine"; spine.position = SCNVector3(0, 0.11, 0)
-        let chest = SCNNode(); chest.name = "Chest"; chest.position = SCNVector3(0, 0.18, 0)
-        let head = SCNNode(); head.name = "Head"; head.position = SCNVector3(0, 0.28, 0)
-        let body = SCNCapsule(capRadius: 0.14, height: 0.45)
-        chest.geometry = body
-        head.geometry = SCNSphere(radius: 0.12)
-        chest.addChildNode(head)
-        spine.addChildNode(chest)
-        hips.addChildNode(spine)
+        let chest = SCNNode(); chest.name = "Chest"; chest.position = SCNVector3(0, 0.30, 0)
+        chest.geometry = SCNCapsule(capRadius: 0.14, height: 0.45)
+        hips.addChildNode(chest)
         root.addChildNode(hips)
         return root
     }
