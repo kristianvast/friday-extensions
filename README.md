@@ -69,7 +69,7 @@ An extension that starts hand-offs answers `{"op":"turn","arguments":[...],"fold
 | `tasks` | `answer` | `id`, `answers` (`[{question_id, selected, text}]`) | `{"answered": true}` |
 | any | `log` | `text` | `{}` |
 
-A tool with `"voice": true` is offered only in voice conversations, never in text chat. A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday. `extensions/computer-use` is the reference.
+A tool with `"voice": true` is offered only in voice conversations, never in text chat. A tool with `"narrates": true` in `describe` runs without blocking the voice conversation: Friday speaks each `say` line as it arrives and the tool's `summary` at the end. Its `call` request carries `"spoken": true` then. An extension that acts on the screen owns its own safety: holding the user's input, a way to stop, and asking first when nobody is talking to Friday.
 
 ## Submitting
 
@@ -81,7 +81,7 @@ To ship an update, bump `version`.
 
 ## License
 
-- **First-party extensions** (author Kristian Vastveit: `animations`, `cloud-handoff`, `computer-use`, `friday-agents`, `local-models`), the app listings and the scripts are licensed under the [GNU AGPL v3.0](LICENSE), like [Friday](https://github.com/kristianvast/friday) itself.
+- **First-party extensions** (author Kristian Vastveit: `animations`, `cloud-handoff`, `friday-agents`, `local-models`), the app listings and the scripts are licensed under the [GNU AGPL v3.0](LICENSE), like [Friday](https://github.com/kristianvast/friday) itself.
 - **Community extensions** are MIT: each one carries its own `extensions/<id>/LICENSE` with the MIT License and its author's name, which overrides the repository license for that folder.
 
 Friday Chat lives in [kristianvast/friday-chat](https://github.com/kristianvast/friday-chat) under MIT.

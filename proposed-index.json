@@ -32,40 +32,6 @@
       "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/animations"
     },
     {
-      "id": "computer-use",
-      "name": "Computer Use",
-      "author": "Kristian Vastveit",
-      "summary": "Friday works the mouse and keyboard for you: one click or a job with several steps. Esc or talking stops her.",
-      "version": "1.0.1",
-      "tools": [
-        "computer_use_drive"
-      ],
-      "instructions": "Anything that acts on the screen, from one click to a job with several steps, opening an app or a page included: call computer_use_drive with the goal in the user's words and every detail they gave, and nothing they did not ask for. By voice it starts at once: say a brief 2 to 4 word intro and stop; its progress shows on screen and you speak the result when it arrives, without calling other tools. In text chat use it for a job with several steps on screen; a card asks the user first.",
-      "uses": [
-        "screen",
-        "input",
-        "model",
-        "voice"
-      ],
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1.dylib",
-      "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256",
-      "downloads": {
-        "macos-arm64": {
-          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1.dylib",
-          "sha256": "REPLACE_WITH_SIGNED_MACOS_DYLIB_SHA256"
-        },
-        "linux-x86_64": {
-          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1-linux-x86_64.so",
-          "sha256": "69324b4c3fc1bddad4eb431b6f1b53c1d8e68338f48e5993e8df25a782dcf9ba"
-        },
-        "windows-x86_64": {
-          "url": "https://github.com/kristianvast/friday-extensions/releases/download/computer-use-1.0.1/computer-use-1.0.1-windows-x86_64.dll",
-          "sha256": "71c139e5ad4c26568f73158eca976494c7d059a223b2ad9a4e8dae73050f62a3"
-        }
-      },
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/computer-use"
-    },
-    {
       "id": "friday-agents",
       "name": "Friday Chat",
       "author": "Kristian Vastveit",
