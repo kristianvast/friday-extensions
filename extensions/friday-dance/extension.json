@@ -1,0 +1,14 @@
+{
+  "id": "friday-dance",
+  "name": "Friday Dance",
+  "author": "Kristian Vastveit",
+  "summary": "Real-time multiplayer Just Dance-style 3D dance companion powered by YOLO11-Pose Core ML. Play songs, import YouTube or local dance videos, and hear your scores.",
+  "version": "1.0.0",
+  "tools": [
+    "friday_dance_play",
+    "friday_dance_import",
+    "friday_dance_songs",
+    "friday_dance_results"
+  ],
+  "instructions": "When the user wants to dance, play Just Dance, import a dance video or YouTube choreography, check their dance songs, or hear their latest dance score, call the friday_dance_* tools. Use friday_dance_play to launch Friday Dance.app with a song (defaulting to Friday Dopamine Re-Edit if none is named) and optional player count (1 to 4). Use friday_dance_import for a YouTube URL or local video path."
+}

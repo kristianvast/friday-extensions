@@ -1,0 +1,8 @@
+{
+  "id": "friday-dance",
+  "name": "Friday Dance",
+  "author": "Kristian Vastveit",
+  "summary": "Real-time multiplayer Just Dance-style 3D dance companion powered by YOLO11-Pose Core ML and Apple 3D Body Pose. Drop any dance video or paste a YouTube link to dance.",
+  "app": "Friday Dance.app",
+  "source": "https://github.com/kristianvast/friday-extensions/tree/main/apps/friday-dance"
+}
