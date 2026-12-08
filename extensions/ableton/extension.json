@@ -1,0 +1,22 @@
+{
+  "id": "ableton",
+  "name": "Ableton Studio",
+  "author": "Kristian Vastveit",
+  "summary": "Voice-ready studio engineer for Ableton Live 11 & 12: transport, mixing, tracks, stock devices and VST/AU plugin parameters, MIDI, presets, session templates, and studio folder/file management with a bundled zero-dependency Remote Script.",
+  "version": "1.0.0",
+  "tools": [
+    "ableton_status",
+    "ableton_session",
+    "ableton_transport",
+    "ableton_track",
+    "ableton_mixer",
+    "ableton_device",
+    "ableton_clip",
+    "ableton_midi",
+    "ableton_scene",
+    "ableton_preset",
+    "ableton_template",
+    "ableton_files"
+  ],
+  "instructions": "Control Ableton Live like a studio engineer with the ableton_* tools. Start with ableton_status if Live isn't connected (action='setup' installs the FridayStudio Remote Script). Use ableton_session to inspect tracks, devices, scenes, locators, and meters; ableton_transport for playback, tempo, loop, recording, undo, and locators; ableton_track and ableton_mixer for tracks, routing, dB levels, pan, sends, solo, and mute; ableton_device to load stock devices or VST/AU plugins and inspect or change specific plugin parameters by name; ableton_clip, ableton_midi, and ableton_scene for clips, MIDI notes, and scenes; ableton_preset and ableton_template to create, save, list, and apply device/plugin presets and full session templates; and ableton_files to create studio folders, export or import MIDI files, and save or bounce audio into specific folders."
+}
