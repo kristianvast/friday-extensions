@@ -264,12 +264,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "friday-ext-daypad"
+version = "1.0.0"
+dependencies = [
+ "dirs",
+ "friday-ext-common",
+ "friday-plugin-abi",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "friday-ext-friday-agents"
 version = "1.0.0"
 dependencies = [
  "friday-ext-common",
  "friday-plugin-abi",
  "serde_json",
+]
+
+[[package]]
+name = "friday-ext-keys"
+version = "1.0.0"
+dependencies = [
+ "dirs",
+ "flate2",
+ "friday-ext-common",
+ "friday-plugin-abi",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -288,6 +314,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "friday-ext-pokey"
+version = "1.0.0"
+dependencies = [
+ "dirs",
+ "friday-ext-common",
+ "friday-plugin-abi",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "friday-ext-text-friday"
 version = "1.0.0"
 dependencies = [
@@ -300,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "friday-plugin-abi"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "libc",
  "serde",
