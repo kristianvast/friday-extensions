@@ -3,7 +3,6 @@ import CoreAudio
 import CoreLocation
 import EventKit
 import Foundation
-import IOBluetooth
 import IOKit.ps
 import IOKit.pwr_mgt
 import MapKit
@@ -471,7 +470,7 @@ final class SystemMonitors {
             || lower.contains("sony")
             || lower.contains("wh-")
             || lower.contains("wf-")
-            || isBluetoothOutputDevice(name: name)
+            || outputIsBluetooth()
         guard isExternalHeadphones else { return }
 
         let icon: String
@@ -507,7 +506,7 @@ final class SystemMonitors {
         onBluetoothConnect?(name, icon, videoPath, batteryPct)
     }
 
-    private func currentOutputDeviceName() -> String {
+    private func defaultOutputDevice() -> AudioDeviceID? {
         var dev = kAudioObjectUnknown
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
         var addr = AudioObjectPropertyAddress(
@@ -516,7 +515,12 @@ final class SystemMonitors {
             mElement: kAudioObjectPropertyElementMain
         )
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev) == noErr,
-              dev != kAudioObjectUnknown else { return "" }
+              dev != kAudioObjectUnknown else { return nil }
+        return dev
+    }
+
+    private func currentOutputDeviceName() -> String {
+        guard let dev = defaultOutputDevice() else { return "" }
         var cfName: CFString = "" as CFString
         var nameSize = UInt32(MemoryLayout<CFString>.size)
         var nameAddr = AudioObjectPropertyAddress(
@@ -528,9 +532,17 @@ final class SystemMonitors {
         return cfName as String
     }
 
-    private func isBluetoothOutputDevice(name: String) -> Bool {
-        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return false }
-        return paired.contains { $0.isConnected() && ($0.name ?? "").lowercased() == name.lowercased() }
+    private func outputIsBluetooth() -> Bool {
+        guard let dev = defaultOutputDevice() else { return false }
+        var transport: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &transport) == noErr else { return false }
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
     private func lookupBluetoothBattery(matching name: String) -> Int? {
