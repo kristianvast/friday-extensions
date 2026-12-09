@@ -81,6 +81,40 @@
       }
     },
     {
+      "id": "friday-line",
+      "name": "Friday Line",
+      "author": "Alejandro Buján, ported by Kristian Vastveit",
+      "summary": "Every screenshot, recording and anything you copy hangs on a line just above your screen. Rest the pointer in the menu bar to bring it down: click to copy, hold to mark up, drag to share, search the words in any screenshot. A port of Tendedero (MIT).",
+      "version": "1.0.0",
+      "tools": [],
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-line-1.0.0/friday-line-1.0.0.dylib",
+      "sha256": "d18e47bd2efa0ce23e063532c6792fa32c1cd0e267f664db37c354b7a7763cc4",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/friday-line"
+    },
+    {
+      "id": "friday-notch",
+      "name": "Friday Notch",
+      "author": "Kristian Vastveit",
+      "summary": "Dynamic Island Live Activities inside Friday's notch: Now Playing with live waveform and album glow, Volume & Brightness HUDs, AirPods & Battery alerts, Focus badge, Calendar & Duo view — with Friday's eyes animated right inside.",
+      "version": "1.0.0",
+      "uses": [
+        "notch"
+      ],
+      "tools": [
+        "friday_notch_status",
+        "friday_notch_configure",
+        "friday_notch_media",
+        "friday_notch_hud",
+        "friday_notch_peek",
+        "friday_notch_calendar",
+        "friday_notch_expand"
+      ],
+      "instructions": "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking/liking/copying music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock/Lock Screen/Keep Awake/Weather alerts, or checking/joining upcoming Calendar meetings — call the friday_notch_* tools.",
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-notch-1.0.0/friday-notch-1.0.0.dylib",
+      "sha256": "10d1c4a318db6cdc73e7bf42caa23cefa3c64fc947e25941707f3be89bb2781d",
+      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/friday-notch"
+    },
+    {
       "id": "local-models",
       "name": "Local Models",
       "author": "David Remenyik (@DavidRemenyik)",
