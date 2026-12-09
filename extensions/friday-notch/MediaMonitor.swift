@@ -871,27 +871,38 @@ final class MediaMonitor {
 
     @available(macOS 14.2, *)
     private func startAudioTapIfAvailable() {
-        let tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: [AudioObjectID(getpid())])
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        func property<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T, qualifier: UnsafeRawPointer? = nil, qualifierSize: UInt32 = 0) -> Bool {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var size = UInt32(MemoryLayout<T>.size)
+            return AudioObjectGetPropertyData(object, &address, qualifierSize, qualifier, &size, &value) == noErr
+        }
+        var pid = getpid()
+        var selfObject = AudioObjectID(kAudioObjectUnknown)
+        _ = property(system, kAudioHardwarePropertyTranslatePIDToProcessObject, &selfObject, qualifier: &pid, qualifierSize: UInt32(MemoryLayout<pid_t>.size))
+        var outputDevice = AudioObjectID(kAudioObjectUnknown)
+        var outputUID: Unmanaged<CFString>?
+        guard property(system, kAudioHardwarePropertyDefaultSystemOutputDevice, &outputDevice),
+              property(outputDevice, kAudioDevicePropertyDeviceUID, &outputUID),
+              let output = outputUID?.takeRetainedValue() as String?
+        else { return }
+
+        let tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: selfObject == kAudioObjectUnknown ? [] : [selfObject])
+        tapDesc.uuid = UUID()
         tapDesc.name = "Friday Notch Waveform"
+        tapDesc.muteBehavior = .unmuted
         tapDesc.isPrivate = true
         var createdTap: AudioObjectID = kAudioObjectUnknown
         guard AudioHardwareCreateProcessTap(tapDesc, &createdTap) == noErr, createdTap != kAudioObjectUnknown else { return }
-        var tapUUID: CFString = "" as CFString
-        var uuidSize = UInt32(MemoryLayout<CFString>.size)
-        var uuidAddr = AudioObjectPropertyAddress(
-            mSelector: kAudioTapPropertyUID,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectGetPropertyData(createdTap, &uuidAddr, 0, nil, &uuidSize, &tapUUID) == noErr else {
-            AudioHardwareDestroyProcessTap(createdTap)
-            return
-        }
         let aggDesc: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "FridayNotchWidgetTapAgg",
-            kAudioAggregateDeviceUIDKey: "friday.notch.tap.\(UUID().uuidString)",
-            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUUID as String]],
+            kAudioAggregateDeviceNameKey: "Friday Notch Waveform",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceMainSubDeviceKey: output,
             kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceIsStackedKey: false,
+            kAudioAggregateDeviceTapAutoStartKey: true,
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output]],
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapDriftCompensationKey: true, kAudioSubTapUIDKey: tapDesc.uuid.uuidString]],
         ]
         var createdAgg: AudioObjectID = kAudioObjectUnknown
         guard AudioHardwareCreateAggregateDevice(aggDesc as CFDictionary, &createdAgg) == noErr else {
@@ -933,7 +944,7 @@ final class MediaMonitor {
                 vDSP_svesq(samples + start, 1, &sumSq, vDSP_Length(end - start))
             }
             let rms = sqrt(Double(sumSq) / Double(max(1, end - start)))
-            nextBands[b] = min(1.0, pow(rms * 4, 0.7))
+            nextBands[b] = min(1.0, rms * 5)
         }
         lock.lock()
         for i in 0..<5 {
