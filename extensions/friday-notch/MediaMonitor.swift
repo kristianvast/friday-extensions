@@ -67,6 +67,7 @@ final class MediaMonitor {
     private var pollTimer: DispatchSourceTimer?
     private var waveTimer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "friday.notch.media", qos: .utility)
+    private let waveQueue = DispatchQueue(label: "friday.notch.wave", qos: .userInteractive)
     private var onChange: ((NotchWidgetMediaSnapshot, Bool) -> Void)?
     private var lastTrackKey: String = ""
     private var artworkCache: [String: (base64: String, primary: String, secondary: String)] = [:]
@@ -222,7 +223,7 @@ final class MediaMonitor {
         pollTimer = poll
         poll.resume()
 
-        let wave = DispatchSource.makeTimerSource(queue: queue)
+        let wave = DispatchSource.makeTimerSource(queue: waveQueue)
         wave.schedule(deadline: .now() + 0.25, repeating: .milliseconds(150), leeway: .milliseconds(30))
         wave.setEventHandler { [weak self] in
             self?.tickWaveform()
