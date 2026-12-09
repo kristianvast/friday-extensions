@@ -97,6 +97,8 @@ final class SleepTriggerMonitor {
         snapshot().reason(for: settings) != nil
     }
 
+    private static let systemListeners: Set<String> = ["com.apple.CoreSpeech", "com.apple.assistantd"]
+
     private static func detectOtherMicUsers() -> Bool {
         if #available(macOS 14.2, *) {
             return otherAudioProcessRunning(selector: kAudioProcessPropertyIsRunningInput)
@@ -146,6 +148,18 @@ final class SleepTriggerMonitor {
             var pid: pid_t = 0
             var pidSize = UInt32(MemoryLayout<pid_t>.size)
             if AudioObjectGetPropertyData(obj, &pidAddr, 0, nil, &pidSize, &pid) == noErr, pid == myPID {
+                continue
+            }
+            var bundleAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyBundleID,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var bundleID: Unmanaged<CFString>?
+            var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            if AudioObjectGetPropertyData(obj, &bundleAddr, 0, nil, &bundleSize, &bundleID) == noErr,
+               let id = bundleID?.takeRetainedValue() as String?,
+               systemListeners.contains(id) {
                 continue
             }
             return true
