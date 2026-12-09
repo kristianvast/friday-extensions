@@ -13,10 +13,10 @@ enum FullScreen {
     private static let fullScreenSpaceType = 4
 
     /// Whether the line also comes down over full screen apps, so screenshots
-    /// stay within reach while you work in one. Off unless turned on: a video
-    /// or a presentation should not get a clothesline across the top.
+    /// stay within reach while you work in one. On out of the box; turn it
+    /// off to keep videos and presentations free of a clothesline across the top.
     static var showLineOver: Bool {
-        get { lineDefaults.bool(forKey: "showOverFullScreen") }
+        get { lineDefaults.object(forKey: "showOverFullScreen") as? Bool ?? true }
         set { lineDefaults.set(newValue, forKey: "showOverFullScreen") }
     }
 
