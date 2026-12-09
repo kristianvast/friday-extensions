@@ -5,11 +5,11 @@
   "summary": "Real studio-recorded mechanical keyboard, mouse click, and scroll sounds with 7 embedded switches (Everglide Oreo, Crystal Purple, CherryMX Black/Red/Brown/Blue, Topre Purple Hybrid — CC BY 4.0 Mechvibes), spatial stereo audio, trackpad haptics, custom packs, and auto-sleep during Friday voice and meetings.",
   "version": "1.0.0",
   "tools": [
-    "keys_status",
-    "keys_configure",
-    "keys_preview",
-    "keys_stats",
-    "keys_packs"
+    "friday_keys_status",
+    "friday_keys_configure",
+    "friday_keys_preview",
+    "friday_keys_stats",
+    "friday_keys_packs"
   ],
-  "instructions": "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state."
+  "instructions": "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the friday_keys_* tools. Use friday_keys_configure to change settings, friday_keys_preview to play a short typing sample, friday_keys_packs to list or import custom WAV packs, friday_keys_stats for keystroke counts, and friday_keys_status to inspect current state."
 }

@@ -1,5 +1,5 @@
 {
-  "id": "notch",
+  "id": "friday-notch",
   "name": "Friday Notch",
   "author": "Kristian Vastveit",
   "summary": "Dynamic Island Live Activities inside Friday's notch: Now Playing with live waveform and album glow, Volume & Brightness HUDs, AirPods & Battery alerts, Focus badge, Calendar & Duo view — with Friday's eyes animated right inside.",
@@ -8,13 +8,13 @@
     "notch"
   ],
   "tools": [
-    "notch_status",
-    "notch_configure",
-    "notch_media",
-    "notch_hud",
-    "notch_peek",
-    "notch_calendar",
-    "notch_expand"
+    "friday_notch_status",
+    "friday_notch_configure",
+    "friday_notch_media",
+    "friday_notch_hud",
+    "friday_notch_peek",
+    "friday_notch_calendar",
+    "friday_notch_expand"
   ],
-  "instructions": "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking/liking/copying music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock/Lock Screen/Keep Awake/Weather alerts, or checking/joining upcoming Calendar meetings — call the notch_* tools."
+  "instructions": "When the user wants to control or configure Friday Notch Dynamic Island features in Friday's notch — expanding or closing the notch card (Now Playing, Calendar, or Duo), playing/pausing/skipping/seeking/liking/copying music, adjusting or previewing Volume/Brightness/Keyboard Backlight notch HUDs, toggling live waveform, Focus badge, Battery/AirPods/Lock/Lock Screen/Keep Awake/Weather alerts, or checking/joining upcoming Calendar meetings — call the friday_notch_* tools."
 }

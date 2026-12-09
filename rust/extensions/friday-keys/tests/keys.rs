@@ -170,7 +170,7 @@ fn custom_wav_pack_import_switch_preview_and_malformed_rejection() -> TestResult
 
     let plugin = KeysPlugin::with_home(home.path().to_path_buf());
     let imported = plugin.call(
-        "keys_packs",
+        "friday_keys_packs",
         json!({
             "action": "import",
             "path": src_pack.path().to_string_lossy(),
@@ -184,11 +184,11 @@ fn custom_wav_pack_import_switch_preview_and_malformed_rejection() -> TestResult
         Some("my-custom")
     );
 
-    let cfg = plugin.call("keys_configure", json!({ "switch": "my-custom" }), false);
+    let cfg = plugin.call("friday_keys_configure", json!({ "switch": "my-custom" }), false);
     assert_eq!(cfg.get("ok"), Some(&json!(true)));
     assert_eq!(cfg.get("active_switch"), Some(&json!("my-custom")));
 
-    let preview = plugin.call("keys_preview", json!({ "text": "ab" }), false);
+    let preview = plugin.call("friday_keys_preview", json!({ "text": "ab" }), false);
     assert_eq!(preview.get("ok"), Some(&json!(true)));
     assert_eq!(preview.get("switch"), Some(&json!("my-custom")));
     assert_eq!(preview.get("custom"), Some(&json!(true)));
@@ -269,7 +269,7 @@ fn legacy_slugs_resolve_and_migrate_persisted_settings() -> TestResult {
     )?;
     let plugin = KeysPlugin::with_home(home.path().to_path_buf());
     assert_eq!(plugin.load("lease-legacy"), json!({ "ok": true }));
-    let status = plugin.call("keys_status", json!({}), false);
+    let status = plugin.call("friday_keys_status", json!({}), false);
     assert_eq!(
         status.pointer("/settings/switch"),
         Some(&json!("cherrymx-black-pbt"))
@@ -325,25 +325,25 @@ fn lifecycle_voice_sleep_persistence_unknown_switch_and_stats_reset() -> TestRes
     assert_eq!(awake.get("sleep_reason"), Some(&Value::Null));
 
     let bad = plugin.call(
-        "keys_configure",
+        "friday_keys_configure",
         json!({ "switch": "nonexistent-switch" }),
         false,
     );
     assert!(bad.get("error").is_some());
 
     let configured = plugin.call(
-        "keys_configure",
+        "friday_keys_configure",
         json!({ "switch": "oreo", "volume": 0.6, "spatial_audio": false }),
         false,
     );
     assert_eq!(configured.get("ok"), Some(&json!(true)));
     assert_eq!(configured.get("active_switch"), Some(&json!("eg-oreo")));
-    let _ = plugin.call("keys_preview", json!({ "text": "abc" }), false);
+    let _ = plugin.call("friday_keys_preview", json!({ "text": "abc" }), false);
     assert_eq!(plugin.unload(), json!({}));
 
     let reloaded = KeysPlugin::new();
     assert_eq!(reloaded.load("lease-2"), json!({ "ok": true }));
-    let status = reloaded.call("keys_status", json!({}), false);
+    let status = reloaded.call("friday_keys_status", json!({}), false);
     assert_eq!(status.pointer("/settings/switch"), Some(&json!("eg-oreo")));
     assert_eq!(status.pointer("/settings/volume"), Some(&json!(0.6)));
     assert_eq!(
@@ -352,7 +352,7 @@ fn lifecycle_voice_sleep_persistence_unknown_switch_and_stats_reset() -> TestRes
     );
     assert_eq!(status.pointer("/stats/total_keystrokes"), Some(&json!(3)));
 
-    let reset = reloaded.call("keys_stats", json!({ "reset": true }), false);
+    let reset = reloaded.call("friday_keys_stats", json!({ "reset": true }), false);
     assert_eq!(reset.get("total_keystrokes"), Some(&json!(0)));
     assert_eq!(reset.get("today_keystrokes"), Some(&json!(0)));
     Ok(())

@@ -21,7 +21,7 @@ use crate::runtime::{KeysRuntime, build_bank};
 use crate::settings::SettingsStore;
 use crate::tools::{apply_setting_fields, render_preview_sequence, tool_specs};
 
-const INSTRUCTIONS: &str = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state.";
+const INSTRUCTIONS: &str = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the friday_keys_* tools. Use friday_keys_configure to change settings, friday_keys_preview to play a short typing sample, friday_keys_packs to list or import custom WAV packs, friday_keys_stats for keystroke counts, and friday_keys_status to inspect current state.";
 
 #[derive(Debug)]
 pub struct KeysPlugin {
@@ -115,11 +115,11 @@ impl Plugin for KeysPlugin {
 
     fn call(&self, tool: &str, arguments: Value, _spoken: bool) -> Value {
         match tool {
-            "keys_status" => self.handle_status(),
-            "keys_configure" => self.handle_configure(&arguments),
-            "keys_preview" => self.handle_preview(&arguments),
-            "keys_stats" => self.handle_stats(&arguments),
-            "keys_packs" => self.handle_packs(&arguments),
+            "friday_keys_status" => self.handle_status(),
+            "friday_keys_configure" => self.handle_configure(&arguments),
+            "friday_keys_preview" => self.handle_preview(&arguments),
+            "friday_keys_stats" => self.handle_stats(&arguments),
+            "friday_keys_packs" => self.handle_packs(&arguments),
             _ => json!({ "error": format!("unknown tool: {tool}") }),
         }
     }

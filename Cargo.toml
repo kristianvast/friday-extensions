@@ -4,7 +4,6 @@ members = [
     "rust/ext-common",
     "rust/extensions/animations",
     "rust/extensions/cloud-handoff",
-    "rust/extensions/daypad",
     "rust/extensions/friday-agents",
     "rust/extensions/friday-keys",
     "rust/extensions/local-models",

@@ -2,7 +2,7 @@ import Foundation
 
 typealias JSON = [String: Any]
 
-private let keysInstructions = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the keys_* tools. Use keys_configure to change settings, keys_preview to play a short typing sample, keys_packs to list or import custom WAV packs, keys_stats for keystroke counts, and keys_status to inspect current state."
+private let keysInstructions = "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the friday_keys_* tools. Use friday_keys_configure to change settings, friday_keys_preview to play a short typing sample, friday_keys_packs to list or import custom WAV packs, friday_keys_stats for keystroke counts, and friday_keys_status to inspect current state."
 
 final class KeysController {
     static let shared = KeysController()
@@ -422,12 +422,12 @@ private func describeReply() -> JSON {
         "instructions": keysInstructions,
         "tools": [
             [
-                "name": "keys_status",
+                "name": "friday_keys_status",
                 "description": "Inspect Friday Keys mechanical keyboard sound state: enabled flag, active switch, volume, sleep trigger status, Input Monitoring permission, all available switches, output devices, and stats.",
                 "parameters": ["type": "object", "properties": [:]]
             ],
             [
-                "name": "keys_configure",
+                "name": "friday_keys_configure",
                 "description": "Configure Friday Keys settings: toggle sound on/off, switch between the 7 built-in mechanical switches or custom WAV packs, set volume or pitch variation, toggle spatial audio, mouse clicks, scroll sounds, scroll haptics, sleep triggers, or output device.",
                 "parameters": [
                     "type": "object",
@@ -451,7 +451,7 @@ private func describeReply() -> JSON {
                 ]
             ],
             [
-                "name": "keys_preview",
+                "name": "friday_keys_preview",
                 "description": "Play a short mechanical typing preview riff for the current or requested switch.",
                 "parameters": [
                     "type": "object",
@@ -463,7 +463,7 @@ private func describeReply() -> JSON {
                 ]
             ],
             [
-                "name": "keys_stats",
+                "name": "friday_keys_stats",
                 "description": "Read or reset Friday Keys typing, click, and scroll statistics.",
                 "parameters": [
                     "type": "object",
@@ -473,7 +473,7 @@ private func describeReply() -> JSON {
                 ]
             ],
             [
-                "name": "keys_packs",
+                "name": "friday_keys_packs",
                 "description": "List built-in and custom WAV switch sound packs, or import a local folder of open-licensed WAV/Mechvibes audio files.",
                 "parameters": [
                     "type": "object",
@@ -512,11 +512,11 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
         let tool = (input["tool"] as? String) ?? ""
         let args = (input["arguments"] as? JSON) ?? [:]
         switch tool {
-        case "keys_status": reply = KeysController.shared.status()
-        case "keys_configure": reply = KeysController.shared.configure(args)
-        case "keys_preview": reply = KeysController.shared.preview(args)
-        case "keys_stats": reply = KeysController.shared.statsTool(args)
-        case "keys_packs": reply = KeysController.shared.packsTool(args)
+        case "friday_keys_status": reply = KeysController.shared.status()
+        case "friday_keys_configure": reply = KeysController.shared.configure(args)
+        case "friday_keys_preview": reply = KeysController.shared.preview(args)
+        case "friday_keys_stats": reply = KeysController.shared.statsTool(args)
+        case "friday_keys_packs": reply = KeysController.shared.packsTool(args)
         default: reply = ["error": "Unknown Friday Keys tool: \(tool)"]
         }
     default:

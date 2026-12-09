@@ -95,14 +95,14 @@ pub(crate) fn render_preview_sequence(
 pub(crate) fn tool_specs() -> Vec<ToolSpec> {
     vec![
         ToolSpec {
-            name: "keys_status".to_owned(),
+            name: "friday_keys_status".to_owned(),
             description: Some("Inspect Friday Keys active state, sleep status, settings, available switches, and typing stats.".to_owned()),
             parameters: Some(json!({ "type": "object", "properties": {} })),
             narrates: false,
             voice: false,
         },
         ToolSpec {
-            name: "keys_configure".to_owned(),
+            name: "friday_keys_configure".to_owned(),
             description: Some("Update Friday Keys settings including active switch, volume, pitch variation, spatial audio, mouse/scroll sounds, and sleep triggers.".to_owned()),
             parameters: Some(json!({
                 "type": "object",
@@ -127,7 +127,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             voice: false,
         },
         ToolSpec {
-            name: "keys_preview".to_owned(),
+            name: "friday_keys_preview".to_owned(),
             description: Some("Render and preview a short mechanical typing sequence for the active or requested switch.".to_owned()),
             parameters: Some(json!({
                 "type": "object",
@@ -140,7 +140,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             voice: false,
         },
         ToolSpec {
-            name: "keys_stats".to_owned(),
+            name: "friday_keys_stats".to_owned(),
             description: Some("Read or reset Friday Keys keystroke, click, and scroll statistics.".to_owned()),
             parameters: Some(json!({
                 "type": "object",
@@ -152,7 +152,7 @@ pub(crate) fn tool_specs() -> Vec<ToolSpec> {
             voice: false,
         },
         ToolSpec {
-            name: "keys_packs".to_owned(),
+            name: "friday_keys_packs".to_owned(),
             description: Some("List installed custom WAV sound packs or import a new pack folder.".to_owned()),
             parameters: Some(json!({
                 "type": "object",
