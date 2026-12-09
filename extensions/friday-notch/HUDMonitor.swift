@@ -47,13 +47,11 @@ final class HUDMonitor {
 
     private typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias DSSetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
-    private typealias DSSetBrightnessSmoothFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
     private typealias DSCanChangeBrightnessFn = @convention(c) (CGDirectDisplayID) -> Bool
 
     private var dsHandle: UnsafeMutableRawPointer?
     private var fnGetBrightness: DSGetBrightnessFn?
     private var fnSetBrightness: DSSetBrightnessFn?
-    private var fnSetBrightnessSmooth: DSSetBrightnessSmoothFn?
     private var fnCanChangeBrightness: DSCanChangeBrightnessFn?
     private var cbHandle: UnsafeMutableRawPointer?
     private var kbClient: NSObject?
@@ -160,11 +158,7 @@ final class HUDMonitor {
     func setBrightness(_ target: Double, emitHUD: Bool = true, edgeDirection: Int = 0) -> NotchWidgetHUDState {
         let clamped = min(1.0, max(0.0, target))
         let display = CGMainDisplayID()
-        if let fn = fnSetBrightnessSmooth {
-            _ = fn(display, Float(clamped))
-        } else if let fn = fnSetBrightness {
-            _ = fn(display, Float(clamped))
-        }
+        _ = fnSetBrightness?(display, Float(clamped))
         let s = settingsProvider()
         let stretch = (s.hudEdgeStretch && edgeDirection != 0) ? 1.0 : 0.0
         let state = makeHUD(kind: "brightness", value: clamped, muted: false, edgeDirection: edgeDirection, edgeStretch: stretch)
@@ -382,7 +376,7 @@ final class HUDMonitor {
 
     private func canChangeBrightness() -> Bool {
         if let fn = fnCanChangeBrightness { return fn(CGMainDisplayID()) }
-        return fnSetBrightness != nil || fnSetBrightnessSmooth != nil
+        return fnSetBrightness != nil
     }
 
     private func loadDisplayServices() {
@@ -391,7 +385,6 @@ final class HUDMonitor {
         dsHandle = h
         if let s = dlsym(h, "DisplayServicesGetBrightness") { fnGetBrightness = unsafeBitCast(s, to: DSGetBrightnessFn.self) }
         if let s = dlsym(h, "DisplayServicesSetBrightness") { fnSetBrightness = unsafeBitCast(s, to: DSSetBrightnessFn.self) }
-        if let s = dlsym(h, "DisplayServicesSetBrightnessSmooth") { fnSetBrightnessSmooth = unsafeBitCast(s, to: DSSetBrightnessSmoothFn.self) }
         if let s = dlsym(h, "DisplayServicesCanChangeBrightness") { fnCanChangeBrightness = unsafeBitCast(s, to: DSCanChangeBrightnessFn.self) }
     }
 
