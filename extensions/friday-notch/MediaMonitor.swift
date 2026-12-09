@@ -567,6 +567,19 @@ final class MediaMonitor {
                 snap.artworkBase64 = art.base64
                 snap.artworkColorHex = art.primary
                 snap.artworkSecondaryHex = art.secondary
+            } else if let cached = artworkCache[snap.trackID] {
+                snap.artworkBase64 = cached.base64
+                snap.artworkColorHex = cached.primary
+                snap.artworkSecondaryHex = cached.secondary
+            } else if snap.bundleID == "com.spotify.client",
+                      let raw = runAppleScript("tell application \"Spotify\" to return artwork url of current track"),
+                      let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+                      url.scheme == "https",
+                      let data = try? Data(contentsOf: url) {
+                let art = processArtwork(data: data, key: snap.trackID)
+                snap.artworkBase64 = art.base64
+                snap.artworkColorHex = art.primary
+                snap.artworkSecondaryHex = art.secondary
             } else if snap.bundleID == "com.spotify.client" {
                 snap.artworkColorHex = "#1DB954"
                 snap.artworkSecondaryHex = "#15803D"

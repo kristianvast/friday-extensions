@@ -34,7 +34,7 @@ struct NotchWidgetSettings: Codable, Equatable {
     var hudEnabled: Bool = true
     var hudProgressStyle: String = "stylized"
     var hudSpeed: String = "smooth"
-    var hudShowPercentage: Bool = true
+    var hudShowPercentage: Bool = false
     var hudHideLabel: Bool = false
     var hudDuration: Double = 1.6
     var hudEdgeStretch: Bool = true

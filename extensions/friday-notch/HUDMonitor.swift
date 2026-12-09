@@ -233,7 +233,7 @@ final class HUDMonitor {
             label = "Keyboard"
             icon = value <= 0.01 ? "light.min" : "light.max"
         default:
-            label = "Volume"
+            label = "Sound"
             if muted || value <= 0.005 {
                 icon = "speaker.slash.fill"
             } else if value < 0.34 {
