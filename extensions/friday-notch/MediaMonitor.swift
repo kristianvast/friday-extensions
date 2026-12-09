@@ -66,6 +66,7 @@ final class MediaMonitor {
     private var snapshot = NotchWidgetMediaSnapshot()
     private var pollTimer: DispatchSourceTimer?
     private var waveTimer: DispatchSourceTimer?
+    private var emptyPolls = 0
     private let queue = DispatchQueue(label: "friday.notch.media", qos: .utility)
     private let waveQueue = DispatchQueue(label: "friday.notch.wave", qos: .userInteractive)
     private let audioQueue = DispatchQueue(label: "friday.notch.audio", qos: .userInteractive)
@@ -463,20 +464,25 @@ final class MediaMonitor {
         let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
 
         if let mrSnap = queryViaPerlMediaRemote(frontBundleID: frontBundleID) {
+            emptyPolls = 0
             commit(mrSnap)
             return
         }
 
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         if running.contains("com.spotify.client"), let spotify = querySpotify(frontBundleID: frontBundleID) {
+            emptyPolls = 0
             commit(spotify)
             return
         }
         if running.contains("com.apple.Music"), let music = queryAppleMusic(frontBundleID: frontBundleID) {
+            emptyPolls = 0
             commit(music)
             return
         }
 
+        emptyPolls += 1
+        guard emptyPolls >= 2 else { return }
         lock.lock()
         let wasActive = snapshot.active
         if wasActive {
@@ -530,14 +536,15 @@ final class MediaMonitor {
         proc.standardError = Pipe()
         do {
             try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
             guard proc.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let title = json["title"] as? String, !title.isEmpty
             else { return nil }
 
             var snap = current()
+            let previousTrackID = snap.trackID
             snap.active = true
             snap.title = title
             snap.cleanTitle = Self.stripTitleExtras(title)
@@ -560,6 +567,9 @@ final class MediaMonitor {
             snap.appName = Self.friendlyAppName(bundleID: snap.bundleID, fallback: (json["appName"] as? String) ?? "Now Playing")
             snap.isSourceAppFrontmost = !snap.bundleID.isEmpty && snap.bundleID == frontBundleID
             snap.trackID = "\(snap.title)|\(snap.artist)|\(snap.album)"
+            if snap.trackID != previousTrackID {
+                snap.artworkBase64 = ""
+            }
 
             if let rawArtB64 = json["artworkBase64"] as? String,
                !rawArtB64.isEmpty,
@@ -768,9 +778,9 @@ final class MediaMonitor {
         proc.standardError = Pipe()
         do {
             try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
             guard proc.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             return nil

@@ -543,8 +543,8 @@ final class SystemMonitors {
         proc.standardError = Pipe()
         do {
             try proc.run()
-            proc.waitUntilExit()
             let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            proc.waitUntilExit()
             var currentMatches = false
             for line in text.components(separatedBy: "\n") {
                 if line.contains("\"Product\"") {
