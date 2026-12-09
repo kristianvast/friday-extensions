@@ -1,0 +1,8 @@
+{
+  "id": "friday-line",
+  "name": "Friday Line",
+  "author": "Alejandro Buján, ported by Kristian Vastveit",
+  "summary": "Every screenshot, recording and anything you copy hangs on a line just above your screen. Rest the pointer in the menu bar to bring it down: click to copy, hold to mark up, drag to share, search the words in any screenshot. A port of Tendedero (MIT).",
+  "version": "1.0.0",
+  "tools": []
+}
