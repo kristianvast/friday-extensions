@@ -45,8 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var inboxUnavailable = false
     /// When the line, while down, last looked for Mission Control.
     private var missionControlCheckedAt = Date.distantPast
-    /// After a click in the menu bar the line stays up there hidden until the
-    /// pointer leaves the menu bar, so it does not come back over a menu.
+    /// After a click in the menu bar the line stays up there hidden until
+    /// every menu has closed and the pointer has left the menu bar, so it
+    /// does not come down over a menu or while moving between menus.
     private var menuBarSuppressed = false
     private var clickMonitors: [Any] = []
     private var awaySince: Date?
@@ -721,6 +722,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return shows(level: 19, minHeight: 300) && shows(level: 14, minHeight: 40)
     }
 
+    /// Whether any app has a menu open: menus draw on the pop-up menu level.
+    static var menuIsOpen: Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return windows.contains { $0[kCGWindowLayer as String] as? Int == level }
+    }
+
+    /// Friday's own windows, like its island and head, live in the same
+    /// process. Resting on one is not a request for the line. Click-through
+    /// overlays and menu bar icons do not count.
+    private func overFridayWindow(_ mouse: NSPoint) -> Bool {
+        NSApp.windows.contains { window in
+            window !== panel && window.isVisible && window.alphaValue > 0 && !window.ignoresMouseEvents
+                && !String(describing: type(of: window)).contains("StatusBar")
+                && NSMouseInRect(mouse, window.frame, false)
+        }
+    }
+
     /// The camera housing, on screens that have one. Never part of the area.
     static func notch(of screen: NSScreen) -> NSRect? {
         guard var left = screen.auxiliaryTopLeftArea, var right = screen.auxiliaryTopRightArea else { return nil }
@@ -778,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let screenUnderPointer = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
         let inMenuBar = screenUnderPointer.map { NSMouseInRect(mouse, Self.menuBarBand(of: $0), false) } ?? false
-        if !inMenuBar { menuBarSuppressed = false }
+        if menuBarSuppressed, !inMenuBar, !Self.menuIsOpen { menuBarSuppressed = false }
         let inRevealBand = screenUnderPointer.map { screen in
             revealRects(RevealArea.current, on: screen).contains { NSMouseInRect(mouse, $0, false) }
         } ?? false
@@ -795,7 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // An empty line stays up there: only the shortcut and the menu
             // bring it down on purpose.
             if line.liveCount > 0, Self.opensFromMenuBar, let screen = screenUnderPointer,
-               inRevealBand, !menuBarSuppressed, !AreaEditor.isOpen {
+               inRevealBand, !menuBarSuppressed, !AreaEditor.isOpen, !overFridayWindow(mouse) {
                 // The wait counts only while the pointer rests: moving on
                 // starts it again.
                 if let anchor = hotZoneAnchor, hypot(mouse.x - anchor.x, mouse.y - anchor.y) > RevealArea.stillness {
