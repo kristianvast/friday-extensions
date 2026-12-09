@@ -68,11 +68,11 @@ final class MediaMonitor {
     private var waveTimer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "friday.notch.media", qos: .utility)
     private let waveQueue = DispatchQueue(label: "friday.notch.wave", qos: .userInteractive)
+    private let audioQueue = DispatchQueue(label: "friday.notch.audio", qos: .userInteractive)
     private var onChange: ((NotchWidgetMediaSnapshot, Bool) -> Void)?
     private var lastTrackKey: String = ""
     private var artworkCache: [String: (base64: String, primary: String, secondary: String)] = [:]
-    private var wavePhase: Double = 0
-    private var liveBands: [Double] = [0.15, 0.25, 0.35, 0.25, 0.15]
+    private var liveBands: [Double] = [0, 0, 0, 0, 0]
     private var liveBandAge: Double = 0
     private var helperDylibPath: String = ""
     private var helperCompiledAttempted = false
@@ -643,21 +643,7 @@ final class MediaMonitor {
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        wavePhase += 0.34
-        let useLive = (now - liveBandAge) < 0.6 && liveBands.contains(where: { $0 > 0.04 })
-        let bands: [Double]
-        if useLive {
-            bands = liveBands
-        } else {
-            bands = [
-                0.24 + 0.56 * abs(sin(wavePhase * 1.15 + 0.1)),
-                0.30 + 0.64 * abs(sin(wavePhase * 1.55 + 1.1)),
-                0.34 + 0.62 * abs(sin(wavePhase * 1.30 + 2.3)),
-                0.28 + 0.60 * abs(sin(wavePhase * 1.75 + 0.7)),
-                0.20 + 0.52 * abs(sin(wavePhase * 1.25 + 1.9)),
-            ].map { min(1.0, max(0.12, $0)) }
-        }
-        snapshot.waveform = bands
+        snapshot.waveform = (now - liveBandAge) < 0.6 ? liveBands : [0, 0, 0, 0, 0]
         if snapshot.duration > 0 {
             let dt = Date().timeIntervalSince1970 - snapshot.elapsedTimestamp
             if dt > 0 && dt < 3 {
@@ -913,7 +899,7 @@ final class MediaMonitor {
             return
         }
         var procID: AudioDeviceIOProcID?
-        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, createdAgg, queue) { [weak self] _, inInputData, _, _, _ in
+        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, createdAgg, audioQueue) { [weak self] _, inInputData, _, _, _ in
             self?.ingestAudioBuffer(inInputData)
         }
         guard status == noErr, let procID else {
@@ -938,7 +924,7 @@ final class MediaMonitor {
         let count = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
         let samples = raw.assumingMemoryBound(to: Float.self)
         let strideLen = max(1, count / 5)
-        var nextBands = [Double](repeating: 0.14, count: 5)
+        var nextBands = [Double](repeating: 0, count: 5)
         for b in 0..<5 {
             let start = b * strideLen
             let end = min(count, start + strideLen)
@@ -947,7 +933,7 @@ final class MediaMonitor {
                 vDSP_svesq(samples + start, 1, &sumSq, vDSP_Length(end - start))
             }
             let rms = sqrt(Double(sumSq) / Double(max(1, end - start)))
-            nextBands[b] = min(1.0, max(0.14, pow(rms * 5.2, 0.72)))
+            nextBands[b] = min(1.0, pow(rms * 4, 0.7))
         }
         lock.lock()
         for i in 0..<5 {
