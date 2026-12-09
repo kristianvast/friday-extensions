@@ -923,6 +923,8 @@ final class PaperScene {
     }
 
     func dragTear(to point: CGPoint, pulled: CGFloat, pullRight: Bool) -> TearEvent {
+        // Once a sheet detaches, the fresh top sheet isn't grabbed: the rest of this drag must not tear it too.
+        guard top.mode == .tearing else { return .none }
         let pt3 = SIMD3<Float>(Float(point.x), -Float(point.y), 6.0)
         top.target = pt3 + grabOffset
 
@@ -943,6 +945,7 @@ final class PaperScene {
     }
 
     func endTear() {
+        guard top.mode == .tearing else { return }
         top.grab = nil
         top.mode = .settling
         runTimer()
