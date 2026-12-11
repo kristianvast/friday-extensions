@@ -4,6 +4,9 @@
   "author": "Kristian Vastveit",
   "summary": "Real studio-recorded mechanical keyboard, mouse click, and scroll sounds with 7 embedded switches (Everglide Oreo, Crystal Purple, CherryMX Black/Red/Brown/Blue, Topre Purple Hybrid — CC BY 4.0 Mechvibes), spatial stereo audio, trackpad haptics, custom packs, and auto-sleep during Friday voice and meetings.",
   "version": "1.0.0",
+  "permissions": [
+    "input_monitoring"
+  ],
   "tools": [
     "friday_keys_status",
     "friday_keys_configure",

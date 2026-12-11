@@ -102,6 +102,7 @@ for (const id of args) {
   if (m.instructions !== undefined) listing.instructions = m.instructions;
   if (m.tick !== undefined) listing.tick = m.tick;
   if (m.uses !== undefined) listing.uses = m.uses;
+  if (m.permissions !== undefined) listing.permissions = m.permissions;
   if (existing?.listing?.app !== undefined) listing.app = existing.listing.app;
 
   const nextEntry: InstalledEntry = { enabled, listing };

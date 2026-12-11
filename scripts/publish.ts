@@ -26,7 +26,7 @@ for (const id of process.argv.slice(2).length ? process.argv.slice(2) : ids()) {
   const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(path).arrayBuffer()).digest("hex");
   const url = `https://github.com/${repo}/releases/download/${tag}/${dylibName(m)}`;
   const entry = app
-    ? { ...app, tools: m.tools, instructions: m.instructions, uses: m.uses, plugin: url, pluginSha256: sha256 }
+    ? { ...app, tools: m.tools, instructions: m.instructions, uses: m.uses, permissions: m.permissions, plugin: url, pluginSha256: sha256 }
     : { ...m, url, sha256, source: `https://github.com/${repo}/tree/main/extensions/${id}` };
   index.extensions = [...index.extensions.filter((e) => e.id !== id), entry].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   await Bun.write(indexPath, JSON.stringify(index, null, 2) + "\n");

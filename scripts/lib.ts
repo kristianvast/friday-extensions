@@ -2,7 +2,7 @@ import { $ } from "bun";
 import { dlopen, CString } from "bun:ffi";
 import { readdirSync } from "node:fs";
 
-export type Manifest = { id: string; name: string; author: string; summary: string; version: string; tools: string[]; instructions?: string; tick?: boolean; uses?: string[] };
+export type Manifest = { id: string; name: string; author: string; summary: string; version: string; tools: string[]; instructions?: string; tick?: boolean; uses?: string[]; permissions?: string[] };
 export const root = new URL("..", import.meta.url).pathname;
 
 export const ids = () => readdirSync(`${root}extensions`, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);

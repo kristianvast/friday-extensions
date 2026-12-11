@@ -100,6 +100,12 @@
       "uses": [
         "notch"
       ],
+      "permissions": [
+        "system_audio",
+        "calendar",
+        "automation:com.spotify.client",
+        "automation:com.apple.Music"
+      ],
       "tools": [
         "friday_notch_status",
         "friday_notch_configure",

@@ -8,6 +8,7 @@ Reviewed community extensions for [Friday](https://friday.vastveit.dev). Friday 
 - **Instructions**: a line added to Friday's prompt telling her when to use them.
 - **Background tick**: runs every `tick` seconds (at least 60) and may return a note that Friday shows by her eyes.
 - **Use parts of Friday**: see the screen, act on it, call the model and speak progress lines. The listing names them in `uses`, and the install card shows them.
+- **Need macOS permissions**: name them in `permissions` (`system_audio`, `calendar`, `input_monitoring`, `automation:<bundle id>`). Friday's onboarding asks for each one in its permission step, and extensions load only after it, so their own prompts never come first.
 
 ## Apps
 
