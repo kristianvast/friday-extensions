@@ -36,8 +36,6 @@ final class HUDMonitor {
     private let lock = NSLock()
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var tapThread: Thread?
-    private var tapRunLoop: CFRunLoop?
     private var onHUD: ((NotchWidgetHUDState) -> Void)?
     private var settingsProvider: () -> NotchWidgetSettings = { NotchWidgetSettings() }
     private var sequence: Int = 0
@@ -88,14 +86,13 @@ final class HUDMonitor {
         edgeStretchWork = nil
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
         }
-        if let rl = tapRunLoop {
-            CFRunLoopStop(rl)
+        if let source = runLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
         eventTap = nil
         runLoopSource = nil
-        tapRunLoop = nil
-        tapThread = nil
         lock.lock()
         onHUD = nil
         lock.unlock()
@@ -304,17 +301,8 @@ final class HUDMonitor {
         eventTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        let thread = Thread { [weak self] in
-            guard let self, let source = self.runLoopSource else { return }
-            let rl = CFRunLoopGetCurrent()
-            self.tapRunLoop = rl
-            CFRunLoopAddSource(rl, source, .commonModes)
-            CGEvent.tapEnable(tap: tap, enable: true)
-            CFRunLoopRun()
-        }
-        thread.name = "friday.notch.hudtap"
-        tapThread = thread
-        thread.start()
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     private func handleSystemEvent(_ cgEvent: CGEvent) -> Bool {
