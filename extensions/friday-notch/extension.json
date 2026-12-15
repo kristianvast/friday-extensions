@@ -3,7 +3,7 @@
   "name": "Friday Notch",
   "author": "Kristian Vastveit",
   "summary": "Dynamic Island Live Activities inside Friday's notch: Now Playing with live waveform and album glow, Volume & Brightness HUDs, AirPods & Battery alerts, Focus badge, Calendar & Duo view — with Friday's eyes animated right inside.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "uses": [
     "notch"
   ],
