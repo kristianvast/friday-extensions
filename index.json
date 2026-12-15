@@ -50,7 +50,7 @@
       "summary": "Friday's coding agent app: Casual and Complex agents that take the jobs Friday hands off.",
       "app": "Friday Chat.app",
       "source": "https://github.com/kristianvast/friday-chat",
-      "version": "0.1.17",
+      "version": "0.1.18",
       "tools": [
         "friday_agents_tasks",
         "friday_agents_reply",
@@ -62,12 +62,12 @@
       ],
       "plugin": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-1.0.0/friday-agents-1.0.0.dylib",
       "pluginSha256": "abcd7b135539fbe89c5843e3e24479ca29721aca8427082ba697ca8962a2c974",
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.17/friday-agents-0.1.17.zip",
-      "sha256": "882bd21d924e42a6f95ff4a89da892e87d69d623464ed32cf1a45da9cc4f1ebb",
+      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.18/friday-agents-0.1.18.zip",
+      "sha256": "a15884a5a28917a2dec03af738fda7a1e8ce64b97957ce3c85f6c289aaac34af",
       "downloads": {
         "macos-arm64": {
-          "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.17/friday-agents-0.1.17.zip",
-          "sha256": "882bd21d924e42a6f95ff4a89da892e87d69d623464ed32cf1a45da9cc4f1ebb"
+          "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.18/friday-agents-0.1.18.zip",
+          "sha256": "a15884a5a28917a2dec03af738fda7a1e8ce64b97957ce3c85f6c289aaac34af"
         },
         "windows-x86_64": {
           "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.17/Friday-Chat-0.1.17-x64.exe",
