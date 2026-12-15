@@ -43,24 +43,6 @@
       "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/animations"
     },
     {
-      "id": "cloud-handoff",
-      "name": "Cloud Hand-off",
-      "author": "Kristian Vastveit",
-      "summary": "Friday hands a coding job to a cloud sandbox instead of this Mac, so it keeps going when the Mac is off.",
-      "version": "1.0.0",
-      "tools": [
-        "cloud_handoff_start"
-      ],
-      "instructions": "Use cloud_handoff_start only when the user explicitly asks to run a coding job in the cloud; otherwise hand it off on this Mac. A second Friday on the screen edge brings its questions and results.",
-      "uses": [
-        "tasks",
-        "account"
-      ],
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/cloud-handoff-1.0.0/cloud-handoff-1.0.0.dylib",
-      "sha256": "e979fb8b2ded88999021236efe080d13c9a933429cf2f8e0dd6cdb5075f59210",
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/cloud-handoff"
-    },
-    {
       "id": "friday-agents",
       "name": "Friday Chat",
       "author": "Kristian Vastveit",
@@ -96,44 +78,6 @@
           "sigUrl": "https://github.com/kristianvast/friday-extensions/releases/download/friday-agents-0.1.17/friday-chat-0.1.17-linux-x86_64.tar.gz.sig"
         }
       }
-    },
-    {
-      "id": "friday-dance",
-      "name": "Friday Dance",
-      "author": "Kristian Vastveit",
-      "summary": "Real-time multiplayer Just Dance-style 3D dance companion powered by YOLO11-Pose Core ML. Play songs, import YouTube or local dance videos, and hear your scores.",
-      "version": "1.0.0",
-      "tools": [
-        "friday_dance_play",
-        "friday_dance_import",
-        "friday_dance_songs",
-        "friday_dance_results"
-      ],
-      "instructions": "When the user wants to dance, play Just Dance, import a dance video or YouTube choreography, check their dance songs, or hear their latest dance score, call the friday_dance_* tools. Use friday_dance_play to launch Friday Dance.app with a song (defaulting to Friday Dopamine Re-Edit if none is named) and optional player count (1 to 4). Use friday_dance_import for a YouTube URL or local video path.",
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-dance-1.0.0/friday-dance-1.0.0.dylib",
-      "sha256": "3174d6202559e053914a0fe05ad1c5f64b42d1f2c094c2786cb2c70a2688626c",
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/friday-dance"
-    },
-    {
-      "id": "friday-keys",
-      "name": "Friday Keys",
-      "author": "Kristian Vastveit",
-      "summary": "Real studio-recorded mechanical keyboard, mouse click, and scroll sounds with 7 embedded switches (Everglide Oreo, Crystal Purple, CherryMX Black/Red/Brown/Blue, Topre Purple Hybrid — CC BY 4.0 Mechvibes), spatial stereo audio, trackpad haptics, custom packs, and auto-sleep during Friday voice and meetings.",
-      "version": "1.0.0",
-      "permissions": [
-        "input_monitoring"
-      ],
-      "tools": [
-        "friday_keys_status",
-        "friday_keys_configure",
-        "friday_keys_preview",
-        "friday_keys_stats",
-        "friday_keys_packs"
-      ],
-      "instructions": "When the user wants to turn mechanical keyboard sounds on or off, switch between mechanical switches (Everglide Oreo, Everglide Crystal Purple, CherryMX Black PBT, CherryMX Red ABS, CherryMX Brown PBT, CherryMX Blue PBT, Topre Purple Hybrid PBT, or custom WAV packs), adjust typing volume, toggle mouse clicks, scroll haptics, spatial audio, or sleep triggers, preview a switch sound, or check typing stats, call the friday_keys_* tools. Use friday_keys_configure to change settings, friday_keys_preview to play a short typing sample, friday_keys_packs to list or import custom WAV packs, friday_keys_stats for keystroke counts, and friday_keys_status to inspect current state.",
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/friday-keys-1.0.0/friday-keys-1.0.0.dylib",
-      "sha256": "a03e0a3ba6534ef02d8bf79fb4c70d976acd30966a244b8b7c782a57054fa73f",
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/friday-keys"
     },
     {
       "id": "friday-line",
@@ -188,34 +132,6 @@
       "url": "https://github.com/kristianvast/friday-extensions/releases/download/local-models-1.0.0/local-models-1.0.0.dylib",
       "sha256": "af6d966ca0e113b7c9fb083923cf71b941734ea989fb0a12de5f26c596369426",
       "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/local-models"
-    },
-    {
-      "id": "pokey",
-      "name": "Pokey",
-      "author": "Kristian Vastveit",
-      "summary": "Turn your cursor into an animated tapping pointer (tiny hand, cat paw, middle child, classic arrow, or Friday) with 5 click-energy levels, mood slider, tap flashes, sounds, Presentation Mode, and multi-monitor support.",
-      "version": "1.0.0",
-      "tools": [],
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/pokey-1.0.0/pokey-1.0.0.dylib",
-      "sha256": "00df0f621496a113653776d05a006f1eac195326f3d4c7346b6e9bde5f9fc071",
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/pokey"
-    },
-    {
-      "id": "text-friday",
-      "name": "Text Friday",
-      "author": "Kristian Vastveit",
-      "summary": "Text Friday from your phone over iMessage. She answers from Friday Cloud with your memory, even when this Mac is off. Read SECURITY.md first: the relay Mac reads your texts.",
-      "version": "1.0.0",
-      "tools": [
-        "text_friday_connect"
-      ],
-      "instructions": "When the user wants to text Friday from their phone or connect iMessage, call text_friday_connect and tell them exactly which code to text to which address, and that it works for 10 minutes. Texting STOP to Friday disconnects.",
-      "uses": [
-        "account"
-      ],
-      "url": "https://github.com/kristianvast/friday-extensions/releases/download/text-friday-1.0.0/text-friday-1.0.0.dylib",
-      "sha256": "47c3101d200600067bc9bf8b119881383ad6556366da04abe8f520f9856de9d6",
-      "source": "https://github.com/kristianvast/friday-extensions/tree/main/extensions/text-friday"
     }
   ]
 }
