@@ -77,6 +77,7 @@ final class MediaMonitor {
     private var liveBandAge: Double = 0
     private var helperDylibPath: String = ""
     private var helperCompiledAttempted = false
+    private var optimisticUntil: Double = 0
 
     private var tapID: AudioObjectID = kAudioObjectUnknown
     private var aggregateID: AudioObjectID = kAudioObjectUnknown
@@ -134,7 +135,10 @@ final class MediaMonitor {
                     if (shuffle) out[@"shuffleMode"] = shuffle;
                     if (repeat) out[@"repeatMode"] = repeat;
                     if (isExplicit) out[@"isExplicit"] = isExplicit;
-                    if ([art isKindOfClass:[NSData class]] && [(NSData *)art length] > 0) {
+                    const char *have = getenv("NOTCH_MR_HAVE");
+                    NSString *key = [NSString stringWithFormat:@"%@|%@|%@", title ?: @"", artist ?: @"", album ?: @""];
+                    BOOL known = have && [key isEqualToString:[NSString stringWithUTF8String:have]];
+                    if (!known && [art isKindOfClass:[NSData class]] && [(NSData *)art length] > 0) {
                         out[@"artworkBase64"] = [(NSData *)art base64EncodedStringWithOptions:0];
                     }
                 }
@@ -217,7 +221,7 @@ final class MediaMonitor {
         }
 
         let poll = DispatchSource.makeTimerSource(queue: queue)
-        poll.schedule(deadline: .now() + 0.6, repeating: 1.6, leeway: .milliseconds(200))
+        poll.schedule(deadline: .now() + 0.6, repeating: 1.0, leeway: .milliseconds(100))
         poll.setEventHandler { [weak self] in
             self?.refresh()
         }
@@ -232,9 +236,44 @@ final class MediaMonitor {
         waveTimer = wave
         wave.resume()
 
-        if #available(macOS 14.2, *) {
-            startAudioTapIfAvailable()
+        var outputAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultSystemOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &outputAddr, queue) { [weak self] _, _ in
+            self?.stopAudioTap()
+            self?.syncAudioTap()
         }
+    }
+
+    private func syncAudioTap() {
+        guard #available(macOS 14.2, *) else { return }
+        let wanted = pollTimer != nil && current().isPlaying
+        if wanted, tapID == kAudioObjectUnknown {
+            startAudioTapIfAvailable()
+        } else if !wanted, tapID != kAudioObjectUnknown {
+            stopAudioTap()
+        }
+    }
+
+    private func applyOptimistic(_ action: String) {
+        lock.lock()
+        guard snapshot.active else { lock.unlock(); return }
+        switch action {
+        case "toggle": snapshot.isPlaying.toggle()
+        case "play": snapshot.isPlaying = true
+        case "pause": snapshot.isPlaying = false
+        case "next", "previous", "prev": snapshot.elapsed = 0
+        default: lock.unlock(); return
+        }
+        snapshot.elapsedTimestamp = Date().timeIntervalSince1970
+        optimisticUntil = ProcessInfo.processInfo.systemUptime + 0.6
+        let updated = snapshot
+        let cb = onChange
+        lock.unlock()
+        cb?(updated, false)
+        queue.async { [weak self] in self?.syncAudioTap() }
     }
 
     func stop() {
@@ -257,6 +296,7 @@ final class MediaMonitor {
     func control(_ action: String, position: Double? = nil, speed: Double? = nil) -> [String: Any] {
         let snap = current()
         let app = snap.bundleID
+        applyOptimistic(action)
 
         switch action {
         case "play":
@@ -371,7 +411,10 @@ final class MediaMonitor {
             return ["error": "Unknown media action '\(action)'."]
         }
 
-        queue.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.refresh() }
+        let skipped = ["next", "previous", "prev"].contains(action)
+        for delay in skipped ? [0.12, 0.35, 0.7, 1.2] : [0.7] {
+            queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.refresh() }
+        }
         return ["ok": true, "action": action, "media": current().toJSON()]
     }
 
@@ -461,6 +504,11 @@ final class MediaMonitor {
     }
 
     func refresh() {
+        poll()
+        syncAudioTap()
+    }
+
+    private func poll() {
         let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
 
         if let mrSnap = queryViaPerlMediaRemote(frontBundleID: frontBundleID) {
@@ -503,7 +551,8 @@ final class MediaMonitor {
         helperCompiledAttempted = true
         let dir = NotchWidgetSettingsStore.assetsDir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dylib = dir.appendingPathComponent("notch-mr-helper.dylib")
+        try? FileManager.default.removeItem(at: dir.appendingPathComponent("notch-mr-helper.dylib"))
+        let dylib = dir.appendingPathComponent("notch-mr-helper-2.dylib")
         if FileManager.default.fileExists(atPath: dylib.path) {
             helperDylibPath = dylib.path
             return
@@ -529,6 +578,12 @@ final class MediaMonitor {
         guard !helperDylibPath.isEmpty else { return nil }
         let pl = "use DynaLoader; my $h = DynaLoader::dl_load_file('\(helperDylibPath)', 0); my $s = DynaLoader::dl_find_symbol($h, 'notch_mr_query'); my $x = DynaLoader::dl_install_xsub('main::q', $s); main::q();"
         let proc = Process()
+        let have = current().trackID
+        if !have.isEmpty, artworkCache[have] != nil {
+            var env = ProcessInfo.processInfo.environment
+            env["NOTCH_MR_HAVE"] = have
+            proc.environment = env
+        }
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         proc.arguments = ["-e", pl]
         let pipe = Pipe()
@@ -627,6 +682,7 @@ final class MediaMonitor {
         next.waveform = prev.waveform
         next.copiedAt = prev.copiedAt
         next.artworkFlipCount = prev.artworkFlipCount
+        if ProcessInfo.processInfo.systemUptime < optimisticUntil { next.isPlaying = prev.isPlaying }
         let trackKey = "\(next.title)|\(next.artist)"
         let trackChanged = next.active && !next.title.isEmpty && trackKey != lastTrackKey
         if trackChanged {

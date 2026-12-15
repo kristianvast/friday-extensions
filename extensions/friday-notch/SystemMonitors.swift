@@ -142,7 +142,8 @@ final class SystemMonitors {
     private var weather = NotchWidgetWeatherState()
     private var events: [NotchWidgetCalendarEvent] = []
     private var monthIndicators: [String: [String]] = [:]
-    private var connectedAudioDevice: String = ""
+    private var knownHeadphones = Set<AudioDeviceID>()
+    private var outputIsHeadphones = false
     private var warnedLowBattery = false
     private var peekedEventIDs = Set<String>()
     private var peekedLeaveIDs = Set<String>()
@@ -162,6 +163,7 @@ final class SystemMonitors {
     private var onBatteryChange: ((NotchWidgetBatteryState, NotchWidgetBatteryState) -> Void)?
     private var onFocusChange: ((NotchWidgetFocusState) -> Void)?
     private var onBluetoothConnect: ((String, String, String, Int?) -> Void)?
+    private var onHeadphonesLost: (() -> Void)?
     private var onLockChange: ((Bool, Bool) -> Void)?
     private var onCalendarUpdate: (([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void)?
     private var onTimeToLeave: ((NotchWidgetCalendarEvent, Int) -> Void)?
@@ -175,6 +177,7 @@ final class SystemMonitors {
         onBattery: @escaping (NotchWidgetBatteryState, NotchWidgetBatteryState) -> Void,
         onFocus: @escaping (NotchWidgetFocusState) -> Void,
         onBluetooth: @escaping (String, String, String, Int?) -> Void,
+        onHeadphonesLost: @escaping () -> Void,
         onLock: @escaping (Bool, Bool) -> Void,
         onCalendar: @escaping ([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void,
         onTimeToLeave: @escaping (NotchWidgetCalendarEvent, Int) -> Void,
@@ -187,6 +190,7 @@ final class SystemMonitors {
         onBatteryChange = onBattery
         onFocusChange = onFocus
         onBluetoothConnect = onBluetooth
+        self.onHeadphonesLost = onHeadphonesLost
         onLockChange = onLock
         onCalendarUpdate = onCalendar
         self.onTimeToLeave = onTimeToLeave
@@ -197,7 +201,8 @@ final class SystemMonitors {
 
         battery = readBattery()
         focus = readFocus()
-        connectedAudioDevice = currentOutputDeviceName()
+        knownHeadphones = Set(outputDevices().filter(isHeadphones))
+        outputIsHeadphones = defaultOutputDevice().map(isHeadphones) ?? false
         lastHourlyChimeHour = Calendar.current.component(.hour, from: Date())
         refreshCalendar(triggerPeek: false)
         setKeepAwake(settings().keepAwake)
@@ -263,7 +268,15 @@ final class SystemMonitors {
             mElement: kAudioObjectPropertyElementMain
         )
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &devAddr, queue) { [weak self] _, _ in
-            self?.checkAudioDeviceChange()
+            self?.checkOutputChange()
+        }
+        var listAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &listAddr, queue) { [weak self] _, _ in
+            self?.checkHeadphoneArrivals()
         }
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -457,12 +470,23 @@ final class SystemMonitors {
         return state
     }
 
-    private func checkAudioDeviceChange() {
-        let name = currentOutputDeviceName()
-        guard !name.isEmpty, name != connectedAudioDevice else { return }
-        connectedAudioDevice = name
-        let lower = name.lowercased()
-        let isExternalHeadphones = lower.contains("airpods")
+    private func checkHeadphoneArrivals() {
+        let present = Set(outputDevices().filter(isHeadphones))
+        let arrived = present.subtracting(knownHeadphones)
+        knownHeadphones = present
+        for dev in arrived { announceHeadphones(dev) }
+    }
+
+    private func checkOutputChange() {
+        let nowHeadphones = defaultOutputDevice().map(isHeadphones) ?? false
+        let lost = outputIsHeadphones && !nowHeadphones
+        outputIsHeadphones = nowHeadphones
+        if lost { onHeadphonesLost?() }
+    }
+
+    private func isHeadphones(_ dev: AudioDeviceID) -> Bool {
+        let lower = deviceName(dev).lowercased()
+        return lower.contains("airpods")
             || lower.contains("beats")
             || lower.contains("headphone")
             || lower.contains("buds")
@@ -470,8 +494,13 @@ final class SystemMonitors {
             || lower.contains("sony")
             || lower.contains("wh-")
             || lower.contains("wf-")
-            || outputIsBluetooth()
-        guard isExternalHeadphones else { return }
+            || isBluetooth(dev)
+    }
+
+    private func announceHeadphones(_ dev: AudioDeviceID) {
+        let name = deviceName(dev)
+        guard !name.isEmpty else { return }
+        let lower = name.lowercased()
 
         let icon: String
         let videoFile: String
@@ -519,8 +548,29 @@ final class SystemMonitors {
         return dev
     }
 
-    private func currentOutputDeviceName() -> String {
-        guard let dev = defaultOutputDevice() else { return "" }
+    private func outputDevices() -> [AudioDeviceID] {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return [] }
+        var devices = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &devices) == noErr else { return [] }
+        return devices.filter { dev in
+            var streams = AudioObjectPropertyAddress(
+                mSelector: kAudioDevicePropertyStreams,
+                mScope: kAudioDevicePropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var streamSize: UInt32 = 0
+            return AudioObjectGetPropertyDataSize(dev, &streams, 0, nil, &streamSize) == noErr && streamSize > 0
+        }
+    }
+
+    private func deviceName(_ dev: AudioDeviceID) -> String {
         var cfName: CFString = "" as CFString
         var nameSize = UInt32(MemoryLayout<CFString>.size)
         var nameAddr = AudioObjectPropertyAddress(
@@ -532,8 +582,7 @@ final class SystemMonitors {
         return cfName as String
     }
 
-    private func outputIsBluetooth() -> Bool {
-        guard let dev = defaultOutputDevice() else { return false }
+    private func isBluetooth(_ dev: AudioDeviceID) -> Bool {
         var transport: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
         var addr = AudioObjectPropertyAddress(

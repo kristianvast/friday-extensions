@@ -8,6 +8,7 @@ final class NotchWidgetEngine {
 
     private let lock = NSLock()
     private let pushQueue = DispatchQueue(label: "friday.notch.push", qos: .userInteractive)
+    private let controlQueue = DispatchQueue(label: "friday.notch.control", qos: .userInitiated)
     private var hostCallback: HostCallback?
     private var lease: String = ""
     private var started = false
@@ -66,6 +67,7 @@ final class NotchWidgetEngine {
             onBattery: { [weak self] prev, next in self?.handleBattery(prev: prev, next: next) },
             onFocus: { [weak self] next in self?.handleFocus(next) },
             onBluetooth: { [weak self] name, icon, videoPath, pct in self?.handleBluetooth(name: name, icon: icon, videoPath: videoPath, battery: pct) },
+            onHeadphonesLost: { [weak self] in self?.handleHeadphonesLost() },
             onLock: { [weak self] locked, saver in self?.handleLock(locked: locked, saver: saver) },
             onCalendar: { [weak self] list, indicators, peekEvent in self?.handleCalendar(list, indicators: indicators, peekEvent: peekEvent) },
             onTimeToLeave: { [weak self] ev, mins in self?.handleTimeToLeave(ev, travelMinutes: mins) },
@@ -199,6 +201,7 @@ final class NotchWidgetEngine {
             ["key": "low_battery_threshold", "label": "Low Battery Threshold", "type": "slider", "value": Double(s.lowBatteryThreshold), "min": 5, "max": 40, "step": 5, "unit": "%", "section": "Devices & Focus"],
             ["key": "bluetooth_alerts", "label": "AirPods & Bluetooth Popups", "type": "toggle", "value": s.bluetoothAlerts, "section": "Devices & Focus"],
             ["key": "bluetooth_3d_models", "label": "3D AirPods Models", "type": "toggle", "value": s.bluetooth3DModels, "section": "Devices & Focus"],
+            ["key": "pause_on_headphones_lost", "label": "Pause When Headphones Disconnect", "type": "toggle", "value": s.pauseOnHeadphonesLost, "section": "Devices & Focus"],
             ["key": "focus_enabled", "label": "Focus Mode Badge", "type": "toggle", "value": s.focusEnabled, "section": "Devices & Focus"],
             ["key": "focus_replaces_waveform", "label": "Focus Replaces Waveform", "type": "toggle", "value": s.focusReplacesWaveform, "section": "Devices & Focus"],
 
@@ -274,10 +277,10 @@ final class NotchWidgetEngine {
             let mapped = verb == "open" ? "open_app" : verb
             NotchWidgetSoundEngine.shared.performHaptic(s.haptics)
             let speed = (payload["speed"] as? NSNumber)?.doubleValue
-            _ = mediaMonitor.control(mapped, speed: speed)
+            controlQueue.async { [mediaMonitor] in _ = mediaMonitor.control(mapped, speed: speed) }
         case "media_seek":
             if let pos = (payload["position"] as? NSNumber)?.doubleValue {
-                _ = mediaMonitor.control("seek", position: pos)
+                controlQueue.async { [mediaMonitor] in _ = mediaMonitor.control("seek", position: pos) }
             }
         case "volume_set":
             if let vol = (payload["value"] as? NSNumber)?.doubleValue {
@@ -423,7 +426,7 @@ final class NotchWidgetEngine {
         switch preset {
         case "airpods":
             let video = NotchWidgetSettingsStore.assetPath("airpods-pro-2.mp4")
-            showPeek(kind: "bluetooth", title: "AirPods Pro", subtitle: "Connected", icon: "airpodspro", colorHex: "#8DEB92", badgeText: "94%", batteryPercent: 94, videoPath: video, chime: .bluetooth)
+            showPeek(kind: "bluetooth", title: "AirPods Pro", subtitle: "Connected", icon: "airpodspro", colorHex: "#8DEB92", badgeText: "94%", batteryPercent: 94, videoPath: video, duration: 2.2, chime: .bluetooth)
         case "charging":
             let b = systemMonitors.batterySnapshot()
             showPeek(kind: "battery", title: "Charging", subtitle: "\(b.percentage)% · Power Adapter", icon: "bolt.fill", colorHex: "#8DEB92", badgeText: "\(b.percentage)%", batteryPercent: b.percentage, chime: .charging)
@@ -575,7 +578,13 @@ final class NotchWidgetEngine {
         let s = currentSettings()
         guard s.enabled && s.bluetoothAlerts else { return }
         let badge = battery.map { "\($0)%" } ?? "Connected"
-        showPeek(kind: "bluetooth", title: name, subtitle: "Audio Connected", icon: icon, colorHex: "#8DEB92", badgeText: badge, batteryPercent: battery, videoPath: s.bluetooth3DModels ? videoPath : "", chime: .bluetooth)
+        showPeek(kind: "bluetooth", title: name, subtitle: "Connected", icon: icon, colorHex: "#8DEB92", badgeText: badge, batteryPercent: battery, videoPath: s.bluetooth3DModels ? videoPath : "", duration: 2.2, chime: .bluetooth)
+    }
+
+    private func handleHeadphonesLost() {
+        let s = currentSettings()
+        guard s.enabled && s.pauseOnHeadphonesLost, mediaMonitor.current().isPlaying else { return }
+        controlQueue.async { [mediaMonitor] in _ = mediaMonitor.control("pause") }
     }
 
     private func handleLock(locked: Bool, saver: Bool) {
@@ -654,9 +663,11 @@ final class NotchWidgetEngine {
         isUnlocking: Bool = false,
         actionLabel: String = "",
         actionURL: String = "",
+        duration: Double? = nil,
         chime: NotchWidgetChime? = nil
     ) {
         let s = currentSettings()
+        let life = duration ?? s.peekDuration
         if let chime { NotchWidgetSoundEngine.shared.play(chime, enabled: s.sounds) }
         NotchWidgetSoundEngine.shared.performHaptic(s.haptics)
 
@@ -678,13 +689,13 @@ final class NotchWidgetEngine {
             actionLabel: actionLabel,
             actionURL: actionURL,
             sequence: seq,
-            expiresAt: Date().timeIntervalSince1970 + s.peekDuration
+            expiresAt: Date().timeIntervalSince1970 + life
         )
         peekClearWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.clearPeek(sequence: seq) }
         peekClearWork = work
         lock.unlock()
-        pushQueue.asyncAfter(deadline: .now() + s.peekDuration, execute: work)
+        pushQueue.asyncAfter(deadline: .now() + life, execute: work)
         pushState()
     }
 

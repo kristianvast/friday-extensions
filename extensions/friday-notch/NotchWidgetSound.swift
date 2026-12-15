@@ -16,14 +16,14 @@ enum NotchWidgetChime: String {
     case volumeTick
     case haptic
 
-    var assetFilename: String {
+    var assetFilename: String? {
         switch self {
         case .unlock: return "unlock.caf"
         case .lock: return "lock.caf"
         case .charging: return "chime.caf"
         case .lowBattery: return "low-battery.caf"
         case .lowPower: return "low-power.caf"
-        case .bluetooth: return "alt-jingle.m4a"
+        case .bluetooth: return nil
         case .event: return "event.caf"
         case .directions: return "directions.caf"
         case .hourly: return "chime.caf"
@@ -40,9 +40,11 @@ final class NotchWidgetSoundEngine {
     private let lock = NSLock()
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
-    private var filePlayers: [AVAudioPlayer] = []
+    private var filePlayers: [NotchWidgetChime: AVAudioPlayer] = [:]
     private let sampleRate: Double = 44_100
     private var cache: [NotchWidgetChime: AVAudioPCMBuffer] = [:]
+    private let queue = DispatchQueue(label: "friday.notch.sound", qos: .userInitiated)
+    private var playSeq = 0
 
     private init() {}
 
@@ -55,24 +57,24 @@ final class NotchWidgetSoundEngine {
 
     func play(_ chime: NotchWidgetChime, enabled: Bool, volume: Float = 0.72) {
         guard enabled else { return }
-        let localPath = NotchWidgetSettingsStore.assetPath(chime.assetFilename)
-        if !localPath.isEmpty {
-            playLocalFile(url: URL(fileURLWithPath: localPath), volume: volume)
-            return
+        queue.async { [self] in
+            let localPath = chime.assetFilename.map(NotchWidgetSettingsStore.assetPath) ?? ""
+            if localPath.isEmpty {
+                playSynthesized(chime)
+            } else {
+                playLocalFile(chime, path: localPath, volume: volume)
+            }
         }
-        playSynthesized(chime)
     }
 
-    private func playLocalFile(url: URL, volume: Float) {
+    private func playLocalFile(_ chime: NotchWidgetChime, path: String, volume: Float) {
         lock.lock()
-        filePlayers.removeAll { !$0.isPlaying }
-        if let p = try? AVAudioPlayer(contentsOf: url) {
-            p.volume = volume
-            p.prepareToPlay()
-            p.play()
-            filePlayers.append(p)
-        }
-        lock.unlock()
+        defer { lock.unlock() }
+        guard let p = filePlayers[chime] ?? (try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))) else { return }
+        filePlayers[chime] = p
+        p.volume = volume
+        p.currentTime = 0
+        p.play()
     }
 
     private func playSynthesized(_ chime: NotchWidgetChime) {
@@ -98,15 +100,30 @@ final class NotchWidgetSoundEngine {
         }
         guard let eng = engine, let node = player else { return }
         if !eng.isRunning { try? eng.start() }
-        node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+        playSeq += 1
+        let seq = playSeq
+        node.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            self?.queue.async { self?.releaseEngine(after: seq) }
+        }
         if !node.isPlaying { node.play() }
+    }
+
+    private func releaseEngine(after seq: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard seq == playSeq else { return }
+        player?.stop()
+        engine?.stop()
+        player = nil
+        engine = nil
     }
 
     func stop() {
         lock.lock()
         defer { lock.unlock() }
-        for p in filePlayers { p.stop() }
+        for p in filePlayers.values { p.stop() }
         filePlayers.removeAll()
+        playSeq += 1
         player?.stop()
         engine?.stop()
         player = nil
@@ -126,7 +143,7 @@ final class NotchWidgetSoundEngine {
         case .lowBattery, .lowPower:
             notes = [(440, 0.0, 0.12, 0.55), (349.23, 0.15, 0.18, 0.50)]
         case .bluetooth:
-            notes = [(659.25, 0.0, 0.09, 0.48), (987.77, 0.065, 0.15, 0.50)]
+            notes = [(587.33, 0.0, 0.11, 0.32), (880.0, 0.085, 0.18, 0.28)]
         case .event, .directions:
             notes = [(783.99, 0.0, 0.10, 0.44), (1046.5, 0.08, 0.16, 0.46), (1318.5, 0.16, 0.22, 0.32)]
         case .sleep:

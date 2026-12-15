@@ -46,6 +46,7 @@ struct NotchWidgetSettings: Codable, Equatable {
     var hideBatteryPercentage: Bool = false
     var bluetoothAlerts: Bool = true
     var bluetooth3DModels: Bool = true
+    var pauseOnHeadphonesLost: Bool = true
 
     var focusEnabled: Bool = true
     var focusReplacesWaveform: Bool = false
@@ -125,6 +126,7 @@ struct NotchWidgetSettings: Codable, Equatable {
             "hide_battery_percentage": hideBatteryPercentage,
             "bluetooth_alerts": bluetoothAlerts,
             "bluetooth_3d_models": bluetooth3DModels,
+            "pause_on_headphones_lost": pauseOnHeadphonesLost,
             "focus_enabled": focusEnabled,
             "focus_replaces_waveform": focusReplacesWaveform,
             "play_sound_on_sleep_focus": playSoundOnSleepFocus,
@@ -207,6 +209,7 @@ struct NotchWidgetSettings: Codable, Equatable {
         if let v = args["hide_battery_percentage"] as? Bool { hideBatteryPercentage = v }
         if let v = args["bluetooth_alerts"] as? Bool { bluetoothAlerts = v }
         if let v = args["bluetooth_3d_models"] as? Bool { bluetooth3DModels = v }
+        if let v = args["pause_on_headphones_lost"] as? Bool { pauseOnHeadphonesLost = v }
 
         if let v = args["focus_enabled"] as? Bool { focusEnabled = v }
         if let v = args["focus_replaces_waveform"] as? Bool { focusReplacesWaveform = v }
@@ -266,9 +269,16 @@ enum NotchWidgetSettingsStore {
     }
 
     static func load() -> NotchWidgetSettings {
+        let defaults = NotchWidgetSettings()
         guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode(NotchWidgetSettings.self, from: data)
-        else { return NotchWidgetSettings() }
+              var saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let encodedDefaults = try? JSONEncoder().encode(defaults),
+              let base = try? JSONSerialization.jsonObject(with: encodedDefaults) as? [String: Any]
+        else { return defaults }
+        saved.merge(base) { kept, _ in kept }
+        guard let merged = try? JSONSerialization.data(withJSONObject: saved),
+              let decoded = try? JSONDecoder().decode(NotchWidgetSettings.self, from: merged)
+        else { return defaults }
         return decoded
     }
 
