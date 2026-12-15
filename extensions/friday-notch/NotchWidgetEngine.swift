@@ -30,6 +30,8 @@ final class NotchWidgetEngine {
     private var peekSeq = 0
     private var hudClearWork: DispatchWorkItem?
     private var peekClearWork: DispatchWorkItem?
+    private var lastSonyWearStatus: UInt32 = 0
+    private var sonyPausedAt: Date?
 
     private let mediaMonitor = MediaMonitor()
     private let hudMonitor = HUDMonitor()
@@ -68,6 +70,7 @@ final class NotchWidgetEngine {
             onFocus: { [weak self] next in self?.handleFocus(next) },
             onBluetooth: { [weak self] name, icon, videoPath, pct in self?.handleBluetooth(name: name, icon: icon, videoPath: videoPath, battery: pct) },
             onHeadphonesLost: { [weak self] in self?.handleHeadphonesLost() },
+            onSonyWear: { [weak self] status in self?.handleSonyWear(status) },
             onLock: { [weak self] locked, saver in self?.handleLock(locked: locked, saver: saver) },
             onCalendar: { [weak self] list, indicators, peekEvent in self?.handleCalendar(list, indicators: indicators, peekEvent: peekEvent) },
             onTimeToLeave: { [weak self] ev, mins in self?.handleTimeToLeave(ev, travelMinutes: mins) },
@@ -110,6 +113,8 @@ final class NotchWidgetEngine {
         peekClearWork?.cancel()
         hudClearWork = nil
         peekClearWork = nil
+        lastSonyWearStatus = 0
+        sonyPausedAt = nil
         lock.unlock()
 
         mediaMonitor.stop()
@@ -202,6 +207,7 @@ final class NotchWidgetEngine {
             ["key": "bluetooth_alerts", "label": "AirPods & Bluetooth Popups", "type": "toggle", "value": s.bluetoothAlerts, "section": "Devices & Focus"],
             ["key": "bluetooth_3d_models", "label": "3D AirPods Models", "type": "toggle", "value": s.bluetooth3DModels, "section": "Devices & Focus"],
             ["key": "pause_on_headphones_lost", "label": "Pause When Headphones Disconnect", "type": "toggle", "value": s.pauseOnHeadphonesLost, "section": "Devices & Focus"],
+            ["key": "pause_on_sony_remove", "label": "Pause When Sony Headphones Removed", "type": "toggle", "value": s.pauseOnSonyRemove, "section": "Devices & Focus"],
             ["key": "focus_enabled", "label": "Focus Mode Badge", "type": "toggle", "value": s.focusEnabled, "section": "Devices & Focus"],
             ["key": "focus_replaces_waveform", "label": "Focus Replaces Waveform", "type": "toggle", "value": s.focusReplacesWaveform, "section": "Devices & Focus"],
 
@@ -375,6 +381,7 @@ final class NotchWidgetEngine {
         let updated = settings
         lock.unlock()
         systemMonitors.setKeepAwake(updated.keepAwake)
+        systemMonitors.refreshSonyWearMonitor()
         NotchWidgetSettingsStore.save(updated)
         pushState()
         return status()
@@ -502,6 +509,7 @@ final class NotchWidgetEngine {
     private func handleMediaUpdate(_ snap: NotchWidgetMediaSnapshot, trackChanged: Bool) {
         lock.lock()
         media = snap
+        if snap.isPlaying { sonyPausedAt = nil }
         let s = settings
         let isExpanded = expanded
         lock.unlock()
@@ -585,6 +593,38 @@ final class NotchWidgetEngine {
         let s = currentSettings()
         guard s.enabled && s.pauseOnHeadphonesLost, mediaMonitor.current().isPlaying else { return }
         controlQueue.async { [mediaMonitor] in _ = mediaMonitor.control("pause") }
+    }
+
+    private func handleSonyWear(_ status: UInt32) {
+        if status == 0 {
+            lock.lock()
+            lastSonyWearStatus = 0
+            sonyPausedAt = nil
+            lock.unlock()
+            return
+        }
+        let isPlaying = mediaMonitor.current().isPlaying
+        var action: String?
+        lock.lock()
+        let prev = lastSonyWearStatus
+        lastSonyWearStatus = status
+        let s = settings
+        if prev == 1 && status == 4 {
+            if s.enabled && s.pauseOnSonyRemove && isPlaying {
+                sonyPausedAt = Date()
+                action = "pause"
+            }
+        } else if prev == 4 && status == 1 {
+            let pausedAt = sonyPausedAt
+            sonyPausedAt = nil
+            if s.enabled && s.pauseOnSonyRemove, let pausedAt, Date().timeIntervalSince(pausedAt) <= 60.0, !isPlaying {
+                action = "play"
+            }
+        }
+        lock.unlock()
+        if let action {
+            controlQueue.async { [mediaMonitor] in _ = mediaMonitor.control(action) }
+        }
     }
 
     private func handleLock(locked: Bool, saver: Bool) {

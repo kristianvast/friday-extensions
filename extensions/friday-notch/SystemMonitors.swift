@@ -144,6 +144,8 @@ final class SystemMonitors {
     private var monthIndicators: [String: [String]] = [:]
     private var knownHeadphones = Set<AudioDeviceID>()
     private var outputIsHeadphones = false
+    private var sonyWearSession: OpaquePointer?
+    private var sonyWearKey = ""
     private var warnedLowBattery = false
     private var peekedEventIDs = Set<String>()
     private var peekedLeaveIDs = Set<String>()
@@ -164,6 +166,7 @@ final class SystemMonitors {
     private var onFocusChange: ((NotchWidgetFocusState) -> Void)?
     private var onBluetoothConnect: ((String, String, String, Int?) -> Void)?
     private var onHeadphonesLost: (() -> Void)?
+    private var onSonyWearChange: ((UInt32) -> Void)?
     private var onLockChange: ((Bool, Bool) -> Void)?
     private var onCalendarUpdate: (([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void)?
     private var onTimeToLeave: ((NotchWidgetCalendarEvent, Int) -> Void)?
@@ -178,6 +181,7 @@ final class SystemMonitors {
         onFocus: @escaping (NotchWidgetFocusState) -> Void,
         onBluetooth: @escaping (String, String, String, Int?) -> Void,
         onHeadphonesLost: @escaping () -> Void,
+        onSonyWear: @escaping (UInt32) -> Void,
         onLock: @escaping (Bool, Bool) -> Void,
         onCalendar: @escaping ([NotchWidgetCalendarEvent], [String: [String]], NotchWidgetCalendarEvent?) -> Void,
         onTimeToLeave: @escaping (NotchWidgetCalendarEvent, Int) -> Void,
@@ -191,6 +195,7 @@ final class SystemMonitors {
         onFocusChange = onFocus
         onBluetoothConnect = onBluetooth
         self.onHeadphonesLost = onHeadphonesLost
+        onSonyWearChange = onSonyWear
         onLockChange = onLock
         onCalendarUpdate = onCalendar
         self.onTimeToLeave = onTimeToLeave
@@ -206,7 +211,10 @@ final class SystemMonitors {
         lastHourlyChimeHour = Calendar.current.component(.hour, from: Date())
         refreshCalendar(triggerPeek: false)
         setKeepAwake(settings().keepAwake)
-        queue.async { [weak self] in self?.refreshWeatherIfNeeded(force: true) }
+        queue.async { [weak self] in
+            self?.syncSonyWearMonitor()
+            self?.refreshWeatherIfNeeded(force: true)
+        }
 
         observers.append(NotificationCenter.default.addObserver(
             forName: Notification.Name.NSProcessInfoPowerStateDidChange,
@@ -304,11 +312,16 @@ final class SystemMonitors {
     func stop() {
         pollTimer?.cancel()
         pollTimer = nil
+        queue.sync { self.stopSonyWearMonitor() }
         setKeepAwake(false)
         for obs in observers { NotificationCenter.default.removeObserver(obs) }
         observers.removeAll()
         for obs in distObservers { DistributedNotificationCenter.default().removeObserver(obs) }
         distObservers.removeAll()
+    }
+
+    func refreshSonyWearMonitor() {
+        queue.async { [weak self] in self?.syncSonyWearMonitor() }
     }
 
     func setKeepAwake(_ enabled: Bool) {
@@ -482,6 +495,84 @@ final class SystemMonitors {
         let lost = outputIsHeadphones && !nowHeadphones
         outputIsHeadphones = nowHeadphones
         if lost { onHeadphonesLost?() }
+        syncSonyWearMonitor()
+    }
+
+    private var hasBluetoothUsageDescription: Bool {
+        guard let desc = Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") as? String else { return false }
+        return !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func isSonyHeadset(_ dev: AudioDeviceID) -> Bool {
+        guard isBluetooth(dev) else { return false }
+        let lower = deviceName(dev).lowercased()
+        return lower.hasPrefix("wh-")
+            || lower.hasPrefix("wf-")
+            || lower.hasPrefix("wi-")
+            || lower.hasPrefix("linkbuds")
+            || lower.hasPrefix("ult")
+            || lower.hasPrefix("inzone")
+            || lower.contains("sony")
+    }
+
+    private func deviceUID(_ dev: AudioDeviceID) -> String {
+        var cfUID: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &cfUID) == noErr else { return "" }
+        return cfUID as String
+    }
+
+    private func bluetoothAddress(from uid: String) -> String {
+        guard uid.count >= 17 else { return "" }
+        let prefix = String(uid.prefix(17))
+        let sep = prefix[prefix.index(prefix.startIndex, offsetBy: 2)]
+        guard sep == "-" || sep == ":" else { return "" }
+        let parts = prefix.split(separator: sep, omittingEmptySubsequences: false)
+        guard parts.count == 6, parts.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isHexDigit) }) else { return "" }
+        return parts.joined(separator: ":").uppercased()
+    }
+
+    private func syncSonyWearMonitor() {
+        let s = settingsProvider()
+        guard s.enabled, s.pauseOnSonyRemove, hasBluetoothUsageDescription,
+              let dev = defaultOutputDevice(), isSonyHeadset(dev) else {
+            stopSonyWearMonitor()
+            return
+        }
+        let name = deviceName(dev)
+        let addr = bluetoothAddress(from: deviceUID(dev))
+        let key = addr.isEmpty ? name : addr
+        guard !key.isEmpty else {
+            stopSonyWearMonitor()
+            return
+        }
+        if sonyWearSession != nil && sonyWearKey == key { return }
+        stopSonyWearMonitor()
+        sonyWearKey = key
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        sonyWearSession = addr.withCString { cAddr in
+            name.withCString { cName in
+                sony_wear_start(cAddr, cName, { rawCtx, status in
+                    guard let rawCtx else { return }
+                    let monitor = Unmanaged<SystemMonitors>.fromOpaque(rawCtx).takeUnretainedValue()
+                    monitor.onSonyWearChange?(status)
+                }, ctx)
+            }
+        }
+    }
+
+    private func stopSonyWearMonitor() {
+        if let session = sonyWearSession {
+            sony_wear_stop(session)
+            sonyWearSession = nil
+            sonyWearKey = ""
+            onSonyWearChange?(0)
+        }
     }
 
     private func isHeadphones(_ dev: AudioDeviceID) -> Bool {

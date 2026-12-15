@@ -48,6 +48,7 @@ public func fridayPlugin(_ request: UnsafePointer<CChar>) -> UnsafeMutablePointe
                             "bluetooth_alerts": ["type": "boolean"],
                             "bluetooth_3d_models": ["type": "boolean"],
                             "pause_on_headphones_lost": ["type": "boolean"],
+                            "pause_on_sony_remove": ["type": "boolean"],
                             "focus_enabled": ["type": "boolean"],
                             "focus_replaces_waveform": ["type": "boolean"],
                             "lock_alerts": ["type": "boolean"],

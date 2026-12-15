@@ -47,6 +47,7 @@ struct NotchWidgetSettings: Codable, Equatable {
     var bluetoothAlerts: Bool = true
     var bluetooth3DModels: Bool = true
     var pauseOnHeadphonesLost: Bool = true
+    var pauseOnSonyRemove: Bool = true
 
     var focusEnabled: Bool = true
     var focusReplacesWaveform: Bool = false
@@ -127,6 +128,7 @@ struct NotchWidgetSettings: Codable, Equatable {
             "bluetooth_alerts": bluetoothAlerts,
             "bluetooth_3d_models": bluetooth3DModels,
             "pause_on_headphones_lost": pauseOnHeadphonesLost,
+            "pause_on_sony_remove": pauseOnSonyRemove,
             "focus_enabled": focusEnabled,
             "focus_replaces_waveform": focusReplacesWaveform,
             "play_sound_on_sleep_focus": playSoundOnSleepFocus,
@@ -210,6 +212,7 @@ struct NotchWidgetSettings: Codable, Equatable {
         if let v = args["bluetooth_alerts"] as? Bool { bluetoothAlerts = v }
         if let v = args["bluetooth_3d_models"] as? Bool { bluetooth3DModels = v }
         if let v = args["pause_on_headphones_lost"] as? Bool { pauseOnHeadphonesLost = v }
+        if let v = args["pause_on_sony_remove"] as? Bool { pauseOnSonyRemove = v }
 
         if let v = args["focus_enabled"] as? Bool { focusEnabled = v }
         if let v = args["focus_replaces_waveform"] as? Bool { focusReplacesWaveform = v }
