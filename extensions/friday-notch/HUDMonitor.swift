@@ -42,6 +42,7 @@ final class HUDMonitor {
     private var listenedDeviceID: AudioDeviceID = kAudioObjectUnknown
     private var ignoreAudioEventsUntil: Double = 0
     private var edgeStretchWork: DispatchWorkItem?
+    private let volumeQueue = DispatchQueue(label: "friday.notch.volume", qos: .userInteractive)
 
     private typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias DSSetBrightnessFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
@@ -321,18 +322,22 @@ final class HUDMonitor {
 
         switch code {
         case .soundUp:
-            let cur = currentVolume()
-            let atEdge = !cur.muted && cur.level >= 0.99
-            _ = setVolume(cur.level + step, muted: false, edgeDirection: atEdge ? 1 : 0)
+            volumeQueue.async { [self] in
+                let cur = currentVolume()
+                let atEdge = !cur.muted && cur.level >= 0.99
+                _ = setVolume(cur.level + step, muted: false, edgeDirection: atEdge ? 1 : 0)
+            }
             return true
         case .soundDown:
-            let cur = currentVolume()
-            let atEdge = cur.muted || cur.level <= 0.01
-            let next = max(0, cur.level - step)
-            _ = setVolume(next, muted: next <= 0.001, edgeDirection: atEdge ? -1 : 0)
+            volumeQueue.async { [self] in
+                let cur = currentVolume()
+                let atEdge = cur.muted || cur.level <= 0.01
+                let next = max(0, cur.level - step)
+                _ = setVolume(next, muted: next <= 0.001, edgeDirection: atEdge ? -1 : 0)
+            }
             return true
         case .mute:
-            _ = toggleMute()
+            volumeQueue.async { [self] in _ = toggleMute() }
             return true
         case .brightnessUp:
             guard canChangeBrightness() else { return false }
